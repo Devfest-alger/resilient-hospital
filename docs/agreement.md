@@ -54,10 +54,40 @@ proved it still leads. In the case above, B and C wait for A.
 If two hospitals lose their disks together, agreement stops until people decide
 what to do: the third may hold entries that only it has.
 
+## Deciding on each entry (issue #40)
+
+Each hospital decides on every agreed entry, in order, with
+`internal/network/rules`. The answer is kept with the entry, so the same list
+gives the same answers everywhere. It never reads the clock or a random number.
+
+| Check, in this order | Answer |
+|---|---|
+| Signature wrong, or the hospital is not listed | rejected `bad_signature` |
+| Not an entry / too large | rejected `malformed` / `too_large` |
+| Entry ID already decided | the same answer. Other bytes with that ID: rejected `id_reused` |
+| `access_request` for a file nobody opened | rejected `unknown_file` |
+| File unknown | it is opened: the author's hospital has access |
+| `access_revoke` | rejected `not_supported` (not designed yet) |
+| The hospital has no access (except `access_request`) | rejected `no_access` |
+| Locked for a hospital without access (except `access_grant`) | rejected `no_access` |
+| Replaces something unknown, rejected or of another file | rejected `outdated` |
+| Replaces another hospital's entry (except `summary`) | rejected `not_owner` |
+| `summary` that does not replace the current summary | **disputed** |
+| Other type, replacing something not current, or of another type | rejected `outdated` |
+| Otherwise | **accepted**. An `access_grant` gives access to its receivers |
+
+A dispute ends with a summary that replaces the current one and the disputed
+ones. The hospital that **signed** counts, not the one that submitted: B can
+submit A's paper record.
+
 ## Limits
 
 - It handles hospitals that stop, not one that cheats. That needs four voters.
-- What an entry may contain is not checked yet: #40.
+- Signatures are checked against each hospital's own signed list. Until
+  changes to the list are agreed too, all three must hold the same version, or
+  they could answer differently.
+- An entry that lists a hospital without access is refused. The shared
+  contracts did not say this: it was proposed in #59.
 - A hospital that joins the list later does not vote, and does not receive the
   agreed list, yet.
 - One removed from the list is cut off, but still counts as one of the three.

@@ -33,6 +33,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/peer"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/rules"
 )
 
 const (
@@ -106,7 +107,7 @@ func New(name, data string, p *peer.Peer, list func() (*directory.List, error), 
 		return nil, err
 	}
 	var err error
-	if a.entries, err = openEntries(a.dir, a.log); err != nil {
+	if a.entries, err = openEntries(a.dir, func() (envelope.Directory, error) { return list() }, a.log); err != nil {
 		return nil, fmt.Errorf("agreement: %w", err)
 	}
 	p.HandleProtocol(protocol, func(conn net.Conn, caller string) {
@@ -335,7 +336,7 @@ func (a *Agreement) Propose(ctx context.Context, entry []byte) (uint64, error) {
 	case a.name:
 		_, err = a.apply(ctx, r, entry)
 	default:
-		err = a.call(ctx, leader, http.MethodPost, "/peer/agreement/entries", entry, new(uint64))
+		err = a.call(ctx, leader, http.MethodPost, "/peer/agreement/entries", entry, new(Result))
 	}
 	if err != nil {
 		return 0, fmt.Errorf("%w: %v", ErrNotAgreed, err)
@@ -384,9 +385,20 @@ func (a *Agreement) apply(ctx context.Context, r *running, entry []byte) (uint64
 	}
 }
 
+// Decision returns the answer every hospital gave the entry at a position.
+func (a *Agreement) Decision(ctx context.Context, position uint64) (rules.Decision, error) {
+	return a.entries.decision(ctx, position)
+}
+
 // Entries returns at most limit agreed entries after a position.
 func (a *Agreement) Entries(ctx context.Context, after uint64, limit int) ([]Entry, error) {
 	return a.entries.list(ctx, after, limit)
+}
+
+// Result is where an entry was agreed, and the answer.
+type Result struct {
+	Position uint64 `json:"position"`
+	rules.Decision
 }
 
 // Line describes an agreed entry, without its content.
@@ -394,6 +406,7 @@ type Line struct {
 	Position uint64 `json:"position"`
 	Hash     string `json:"hash"` // SHA-256
 	Size     int    `json:"size"`
+	rules.Decision
 }
 
 // Status is where a hospital is in the agreement.
@@ -494,7 +507,11 @@ func (a *Agreement) routes() {
 		default: // never passed on again: two hospitals could each think the other leads
 			position, err = a.apply(ctx, r, entry)
 		}
-		answer(w, position, err)
+		var d rules.Decision
+		if err == nil {
+			d, err = a.Decision(ctx, position)
+		}
+		answer(w, Result{position, d}, err)
 	})
 	a.peer.Handle("GET /peer/agreement/entries", func(w http.ResponseWriter, req *http.Request, caller string) {
 		if caller != a.name {
@@ -504,7 +521,7 @@ func (a *Agreement) routes() {
 		all, err := a.Entries(req.Context(), 0, 1000)
 		out := []Line{}
 		for _, e := range all {
-			out = append(out, Line{e.Position, fmt.Sprintf("%x", sha256.Sum256(e.Bytes)), len(e.Bytes)})
+			out = append(out, Line{e.Position, fmt.Sprintf("%x", sha256.Sum256(e.Bytes)), len(e.Bytes), e.Decision})
 		}
 		answer(w, out, err)
 	})
