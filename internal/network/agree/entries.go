@@ -1,0 +1,290 @@
+package agree
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/raft"
+	_ "modernc.org/sqlite"
+)
+
+// Entry is one agreed entry. Position counts from 1 and is the same in every
+// hospital.
+type Entry struct {
+	Position uint64
+	Bytes    []byte
+}
+
+var errClosed = errors.New("agree: stopped")
+
+// entries is this hospital's copy of the agreed list, in its own database. It
+// is what Raft calls the state machine.
+type entries struct {
+	db  *sql.DB
+	log *slog.Logger
+
+	mu      sync.Mutex
+	changed chan struct{} // closed, then replaced, when an entry is added
+	closing chan struct{}
+	once    sync.Once
+}
+
+func openEntries(dir string, log *slog.Logger) (*entries, error) {
+	db, err := sql.Open("sqlite", filepath.Join(dir, "entries.db")+
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(10000)&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+	// log_index is the last place in Raft's log whose entry is saved here. Raft
+	// replays its log at each start: the hash shows what is already here.
+	if _, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS entries (
+	position INTEGER PRIMARY KEY CHECK (position > 0),
+	hash     BLOB NOT NULL UNIQUE,
+	entry    BLOB NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS applied (
+	one       INTEGER PRIMARY KEY CHECK (one = 1),
+	log_index INTEGER NOT NULL
+) STRICT;
+INSERT OR IGNORE INTO applied (one, log_index) VALUES (1, 0);`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &entries{db: db, log: log, changed: make(chan struct{}), closing: make(chan struct{})}, nil
+}
+
+// stop ends a waiting Apply. Call it before Raft stops.
+func (e *entries) stop() { e.once.Do(func() { close(e.closing) }) }
+
+// Apply is called by Raft for each agreed entry, in order.
+//
+// If the disk refuses, it tries again for ever: skipping one entry would make
+// this hospital's list different from the others'. Only agreement waits.
+func (e *entries) Apply(l *raft.Log) any {
+	for {
+		select {
+		case <-e.closing:
+			return errClosed // read again from Raft's log at the next start
+		default:
+		}
+		position, err := e.add(l.Index, l.Data)
+		if err == nil {
+			return position
+		}
+		if errors.Is(err, ErrEntry) {
+			return err
+		}
+		e.log.Error("cannot save an agreed entry, trying again", "error", err)
+		select {
+		case <-e.closing:
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (e *entries) add(index uint64, entry []byte) (position uint64, err error) {
+	tx, err := e.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var done uint64
+	if err := tx.QueryRow(`SELECT log_index FROM applied`).Scan(&done); err != nil {
+		return 0, err
+	}
+	bad := checkEntry(entry) // the same answer in every hospital
+	hash := sha256.Sum256(entry)
+	if bad == nil {
+		// The same entry proposed twice exists once.
+		err = tx.QueryRow(`SELECT position FROM entries WHERE hash = ?`, hash[:]).Scan(&position)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = tx.QueryRow(`INSERT INTO entries (position, hash, entry)
+				SELECT COALESCE(MAX(position), 0) + 1, ?, ? FROM entries RETURNING position`, hash[:], entry).Scan(&position)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	if index > done {
+		if _, err := tx.Exec(`UPDATE applied SET log_index = ?`, index); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	e.announce()
+	return position, bad
+}
+
+func (e *entries) announce() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	close(e.changed)
+	e.changed = make(chan struct{})
+}
+
+// wait returns an entry's position once this hospital has it.
+func (e *entries) wait(ctx context.Context, entry []byte) (uint64, error) {
+	hash := sha256.Sum256(entry)
+	for {
+		e.mu.Lock()
+		changed := e.changed
+		e.mu.Unlock()
+		var position uint64
+		err := e.db.QueryRowContext(ctx, `SELECT position FROM entries WHERE hash = ?`, hash[:]).Scan(&position)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return position, err
+		}
+		select {
+		case <-changed:
+		case <-e.closing:
+			return 0, errClosed
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+}
+
+func (e *entries) last(ctx context.Context) (n uint64, err error) {
+	err = e.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) FROM entries`).Scan(&n)
+	return n, err
+}
+
+func (e *entries) list(ctx context.Context, after uint64, limit int) ([]Entry, error) {
+	rows, err := e.db.QueryContext(ctx, `SELECT position, entry FROM entries WHERE position > ? ORDER BY position LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		var x Entry
+		if err := rows.Scan(&x.Position, &x.Bytes); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// A snapshot is the whole list in one file, so that Raft can forget its old
+// log, and send the list to a hospital that has nothing:
+// version, last log index, number of entries, then each length and entry.
+const snapshotVersion = 1
+
+type snapshot struct {
+	e            *entries
+	index, count uint64
+}
+
+func (e *entries) Snapshot() (raft.FSMSnapshot, error) {
+	s := &snapshot{e: e}
+	err := e.db.QueryRow(`SELECT (SELECT log_index FROM applied), (SELECT COUNT(*) FROM entries)`).Scan(&s.index, &s.count)
+	return s, err
+}
+
+func (s *snapshot) Release() {}
+
+func (s *snapshot) Persist(sink raft.SnapshotSink) error {
+	err := s.write(sink)
+	if err != nil {
+		return errors.Join(err, sink.Cancel())
+	}
+	return sink.Close()
+}
+
+func (s *snapshot) write(w io.Writer) error {
+	b := bufio.NewWriter(w)
+	put := func(n uint64) { binary.Write(b, binary.BigEndian, n) } // Flush reports errors
+	put(snapshotVersion)
+	put(s.index)
+	put(s.count)
+	// Entries are only ever added, so the first ones do not change meanwhile.
+	for after := uint64(0); after < s.count; {
+		page, err := s.e.list(context.Background(), after, 100)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			return errors.New("agree: entries are missing")
+		}
+		for _, x := range page {
+			if after == s.count {
+				break
+			}
+			put(uint64(len(x.Bytes)))
+			b.Write(x.Bytes)
+			after = x.Position
+		}
+	}
+	return b.Flush()
+}
+
+// Restore replaces the list with a snapshot.
+func (e *entries) Restore(rc io.ReadCloser) error {
+	defer rc.Close()
+	r := bufio.NewReader(rc)
+	var head [3]uint64
+	if err := binary.Read(r, binary.BigEndian, &head); err != nil {
+		return err
+	}
+	version, index, count := head[0], head[1], head[2]
+	if version != snapshotVersion {
+		return fmt.Errorf("agree: unknown snapshot version %d", version)
+	}
+	tx, err := e.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var done uint64
+	if err := tx.QueryRow(`SELECT log_index FROM applied`).Scan(&done); err != nil {
+		return err
+	}
+	if index <= done {
+		return nil // at a start, an old snapshot of what is already here
+	}
+	if _, err := tx.Exec(`DELETE FROM entries`); err != nil {
+		return err
+	}
+	for p := uint64(1); p <= count; p++ {
+		var n uint64
+		if err := binary.Read(r, binary.BigEndian, &n); err != nil {
+			return err
+		}
+		if n > MaxEntry {
+			return fmt.Errorf("agree: an entry of %d bytes in a snapshot", n)
+		}
+		entry := make([]byte, n)
+		if _, err := io.ReadFull(r, entry); err != nil {
+			return err
+		}
+		hash := sha256.Sum256(entry)
+		if _, err := tx.Exec(`INSERT INTO entries (position, hash, entry) VALUES (?, ?, ?)`, p, hash[:], entry); err != nil {
+			return err
+		}
+	}
+	if _, err := r.ReadByte(); err != io.EOF {
+		return errors.New("agree: a snapshot has too much in it")
+	}
+	if _, err := tx.Exec(`UPDATE applied SET log_index = ?`, index); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	e.announce()
+	return nil
+}

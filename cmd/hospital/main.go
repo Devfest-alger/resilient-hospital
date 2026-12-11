@@ -4,6 +4,7 @@
 //	hospital keygen -dir <dir>   make the node's key and print its fingerprint
 //	hospital directory ...       handle the signed list of hospitals
 //	hospital peer hello ...      ask another hospital who it is
+//	hospital agree ...           see what the hospitals agreed on
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain
 //	hospital staff init ...      create the first administrator
@@ -40,6 +41,8 @@ func main() {
 		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "peer" {
 		err = runPeer(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "agree" {
+		err = runAgree(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "https" {
 		err = runHTTPS(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
@@ -141,6 +144,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		n.Run(ctx)
 	}()
 	if peers != nil {
+		// Before the peer port opens, which then serves it too.
+		if agreement, err := openAgreement(cfg, peers, logger); err != nil {
+			logger.Error("no agreement with other hospitals", "error", err)
+		} else {
+			wg.Go(func() {
+				if err := agreement.Run(ctx); err != nil {
+					logger.Error("agreement stopped", "error", err)
+				}
+			})
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

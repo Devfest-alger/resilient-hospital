@@ -104,6 +104,9 @@ sequenceDiagram
 podman exec hospitals-a-gateway /hospital peer hello -config /etc/hospital/config.yaml -to B
 ```
 
+The hospitals agree on one list of entries over this port:
+see [docs/agreement.md](docs/agreement.md).
+
 The configuration's `network` file, on a gateway:
 
 ```yaml
