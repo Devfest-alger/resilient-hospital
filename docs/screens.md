@@ -294,3 +294,49 @@ From the S12–S18 drafts, not yet raised on #84:
 - **Vitest:** request status mapping, banner state, `call()` error handling, dates in both languages.
 - **Visual:** each screen at 1366×768 against its Figma frame, in the browser pane. Arabic at the same size.
 - **By hand:** keyboard through the work list, focus visible, `prefers-reduced-motion`, both languages switched on the sign-in screen.
+
+## 12. Building a screen
+
+**Start:** once #96 is merged, branch from `main` as the issue says, then:
+
+```sh
+cd web && npm ci
+VITE_MOCK=all npm run dev    # every route mocked, no node needed: http://localhost:5173/web/
+npm run dev                  # proxies /api to a node at WASL_NODE, by default http://127.0.0.1:8080
+```
+
+In mock mode, any id with a password of 10 characters or more signs in; a shorter one answers `wrong`. Add `?mock=off` to the URL to hide the "Données simulées" tag for screenshots.
+
+**Where things go** (`web/src/`):
+
+| Folder | Holds | Already there |
+|---|---|---|
+| `api/` | One typed function per route, all through `call()`. Types in `types.ts` | `session.ts`, `node.ts` (`departments/status`, `/api/node` mocked) |
+| `api/mock/` | `server.ts` answers every route when `VITE_MOCK=all`; `node.ts` for mocks that stay on with a real node | session, departments, node info |
+| `app/` | `App.tsx` (router, React Query), `Shell.tsx` (top bar, banner, lock) | |
+| `components/<Name>/` | One component per Figma set: `Name.tsx`, `Name.module.css`, tests next to it | Button, Field, TopBar, ConnectionBanner, MockTag |
+| `screens/<screen>/` | One folder per screen: the page, its parts, its CSS module | `sign-in/` (S1, S1b) |
+| `i18n/` | `fr.ts` and `ar.ts` (same keys, the build fails if one is missing), `dates.ts`, `errors.ts` | |
+| `session/` | Sign-in state, idle lock, keep-alive | |
+| `styles/` | `tokens.css` from the Figma variables, `base.css` | |
+
+**Steps for a screen:**
+
+1. Read the issue, the Figma frame and its flow section's "Note dev". Use Dev mode for exact sizes; each component set's description says how it is used.
+2. Add the API functions and types the screen needs to `api/`, and the same routes to `api/mock/server.ts` with invented data. A value with no route yet goes through `markMock()`, so the tag shows.
+3. Add a route to `app/App.tsx` under `Shell` (hash routes, for example `#/requests`).
+4. Build the screen in `screens/<screen>/` from tokens (`var(--…)`), never raw colours or sizes. Reuse `components/`; a new Figma set becomes a new folder there.
+5. Put every word in `fr.ts` and `ar.ts`. Backend values get their labels from §8, never from the API's `message`.
+6. Read data with React Query (`useQuery`, polling as in §7). Change data with `useMutation`, and show nothing as done before the answer comes back.
+7. Unit-test any mapping (for example request status, §8) with Vitest.
+
+**Before the pull request:**
+
+```sh
+cd web && npm run lint && npm test && npm run build   # build also type-checks
+cd .. && make build && make test
+```
+
+- Commit `web/dist` with the sources: the Go binary embeds it.
+- Screenshot the screen at 1366×768 next to its Figma frame and put both in the pull request. Arabic too where the issue asks.
+- Synthetic data only, in mocks, tests and screenshots.
