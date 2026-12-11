@@ -1,0 +1,40 @@
+{{- $t := .T -}}
+{{- define "items"}}{{if not .I.Recorded}}{{.T.NotRecorded}}{{else if not .I.Items}}{{.T.Empty}}{{else}}<ul>{{range .I.Items}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end -}}
+<section class="emergency" lang="{{$t.Lang}}" dir="{{$t.Dir}}">
+<h2>{{fill $t.Answered .R.Answered (len .R.Hospitals)}}</h2>
+{{- $partial := lt .R.Answered (len .R.Hospitals)}}
+{{- if and $partial .R.Found}}
+<p role="alert"><strong>{{$t.Partial}}</strong></p>
+{{- else if $partial}}
+<p role="alert"><strong>{{$t.Impossible}}</strong></p>
+{{- else if not .R.Found}}
+<p role="alert"><strong>{{$t.Nothing}}</strong></p>
+{{- end}}
+<ul>
+{{- range .R.Hospitals}}
+{{- if eq .Status "unknown"}}
+<li>{{.Hospital}}: {{$t.Unknown}}</li>
+{{- else if eq .Status "refused"}}
+<li><strong>{{.Hospital}}: {{$t.Refused}}</strong></li>
+{{- else if eq .Status "limited"}}
+<li><strong>{{.Hospital}}: {{$t.Limited}}</strong></li>
+{{- else if ne .Status "known"}}
+<li><strong>{{.Hospital}}: {{$t.Unanswered}}</strong></li>
+{{- end}}
+{{- end}}
+</ul>
+{{- range .R.Hospitals}}{{if eq .Status "known"}}
+<article>
+<h3>{{fill $t.SummaryTitle .Hospital}}</h3>
+{{- if .Summary.Disputed}}
+<p role="alert"><strong>{{$t.Disputed}}</strong></p>
+{{- end}}
+<dl>
+<dt>{{$t.Allergies}}</dt><dd>{{template "items" (pair $t .Summary.Allergies)}}</dd>
+<dt>{{$t.Blood}}</dt><dd>{{or .Summary.BloodGroup $t.NotRecorded}}</dd>
+<dt>{{$t.Medicines}}</dt><dd>{{template "items" (pair $t .Summary.Medicines)}}</dd>
+<dt>{{$t.Conditions}}</dt><dd>{{template "items" (pair $t .Summary.Conditions)}}</dd>
+</dl>
+</article>
+{{- end}}{{end}}
+</section>

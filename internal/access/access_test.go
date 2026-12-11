@@ -356,7 +356,7 @@ func TestWrongRulesAreRefused(t *testing.T) {
 // too large, so Cedar skips the "forbid" and answers "allow".
 func TestRuleWithAnErrorIsDenied(t *testing.T) {
 	const broken = "permit (principal, action, resource);\n" +
-		"forbid (principal, action, resource) when { context.now + 9223372036854775807 > 0 };"
+		`forbid (principal, action == Action::"read", resource) when { context.now + 9223372036854775807 > 0 };`
 	h := newHolder(t, []byte(broken))
 	h.denied(t, ask("D", nil), "a rule failed")
 }

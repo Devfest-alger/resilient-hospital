@@ -11,3 +11,12 @@ when {
   context.permission.issued_at <= context.now &&
   context.now < context.permission.expires_at
 };
+
+@id("emergency-summary")
+permit (principal, action == Action::"emergency", resource)
+when {
+  ["hospital"].contains(principal.type) &&
+  context.role == "doctor" &&
+  context.doctor != "" &&
+  context.reason != ""
+};
