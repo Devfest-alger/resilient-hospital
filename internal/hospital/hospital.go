@@ -27,6 +27,9 @@ import (
 var (
 	ErrInvalid  = errors.New("invalid")
 	ErrNotFound = errors.New("not found")
+	// ErrNotHere: this node does not run the department, or the person has
+	// no role in it.
+	ErrNotHere = errors.New("not here")
 )
 
 // Auditor records refusals. audit.Log is one.
@@ -132,7 +135,9 @@ func (s *Service) fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &exists):
 		send(w, http.StatusConflict, reply{Data: exists.Patient, Error: &failure{"exists", err.Error()}})
 	case errors.Is(err, ErrNotFound):
-		refuse(w, http.StatusNotFound, "not_found", "No such patient.")
+		refuse(w, http.StatusNotFound, "not_found", "Not found.")
+	case errors.Is(err, ErrNotHere):
+		refuse(w, http.StatusForbidden, "no_access", "Your role does not allow this here.")
 	case errors.Is(err, ErrInvalid):
 		refuse(w, http.StatusBadRequest, "invalid", err.Error())
 	default:
