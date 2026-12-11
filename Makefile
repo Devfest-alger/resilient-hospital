@@ -11,7 +11,7 @@ test:
 
 up:
 	./demo/network/setup.sh
-	$(COMPOSE) up -d
+	$(COMPOSE) up -d --force-recreate # so changed Nebula rules are loaded
 	./demo/network/check.sh
 
 down:
@@ -19,6 +19,7 @@ down:
 
 check:
 	./demo/network/check.sh lighthouses
+	./demo/network/check_firewall.sh
 
 stop-b:
 	$(COMPOSE) stop b-nebula b-gateway
