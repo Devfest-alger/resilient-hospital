@@ -37,6 +37,8 @@ type entries struct {
 	db  *sql.DB
 	log *slog.Logger
 	dir func() (envelope.Directory, error) // whose signature is whose
+	// hold, in tests, keeps entries from being saved until it is closed.
+	hold chan struct{}
 
 	mu      sync.Mutex
 	changed chan struct{} // closed, then replaced, when an entry is added
@@ -156,6 +158,13 @@ func (e *entries) stop() { e.once.Do(func() { close(e.closing) }) }
 // If the disk refuses, it tries again for ever: skipping one entry would make
 // this hospital's list different from the others'. Only agreement waits.
 func (e *entries) Apply(l *raft.Log) any {
+	if e.hold != nil { // tests only
+		select {
+		case <-e.hold:
+		case <-e.closing:
+			return errClosed
+		}
+	}
 	for {
 		select {
 		case <-e.closing:
@@ -252,6 +261,12 @@ func (e *entries) wait(ctx context.Context, entry []byte) (uint64, error) {
 func (e *entries) decision(ctx context.Context, position uint64) (d rules.Decision, err error) {
 	err = e.db.QueryRowContext(ctx, `SELECT answer, reason FROM entries WHERE position = ?`, position).Scan(&d.Answer, &d.Reason)
 	return d, err
+}
+
+// saved is the last place in Raft's log whose entry is saved here.
+func (e *entries) saved(ctx context.Context) (n uint64, err error) {
+	err = e.db.QueryRowContext(ctx, `SELECT log_index FROM applied`).Scan(&n)
+	return n, err
 }
 
 func (e *entries) last(ctx context.Context) (n uint64, err error) {

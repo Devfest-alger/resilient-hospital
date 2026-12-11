@@ -38,6 +38,10 @@ The first time, all three hospitals must be reachable once. After that, two are
 enough. Data is in the `agreement` folder of the data folder. Keep it or delete
 it as a whole, never in part.
 
+A hospital that started but agreed nothing yet (its disk holds only the first
+list of voters) has nothing to lose. It does not count as having taken part,
+so if it restarts before the others start, they still start with it (#102).
+
 ## A lost disk
 
 A hospital that lost its disk has also forgotten what it had stored. If it voted
@@ -50,6 +54,10 @@ at once, this could happen:
 
 So such a hospital **does not vote until it has caught up** with a leader that
 proved it still leads. In the case above, B and C wait for A.
+
+"Caught up" means **saved in its own entries database**, up to what the
+leader has saved. Raft's own counter moves when an entry is handed over, before
+it is saved, so it is not used (#102).
 
 If two hospitals lose their disks together, agreement stops until people decide
 what to do: the third may hold entries that only it has.
