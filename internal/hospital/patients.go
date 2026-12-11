@@ -59,6 +59,32 @@ type Identity struct {
 	BirthYear      int    `json:"approx_birth_year,omitempty"`
 	NIN            string `json:"nin,omitempty"`
 	HospitalNumber string `json:"hospital_number,omitempty"`
+
+	// As is the department acting, chosen by the server, never by the
+	// screen. Empty: the first one of this node allowed to.
+	As string `json:"-"`
+}
+
+// patientEvent is the data of a registration, provisional patient or
+// confirmation: the identity, and the department that wrote it.
+type patientEvent struct {
+	Identity
+	Department string `json:"department"`
+}
+
+// acting is the department, run here, that writes an event of this type.
+func (s *Service) acting(typ, as string) (string, error) {
+	ok := func(d string) bool { return slices.Contains(s.here, d) && slices.Contains(writers[typ], d) }
+	if as != "" {
+		if !ok(as) {
+			return "", ErrNotHere
+		}
+		return as, nil
+	}
+	if i := slices.IndexFunc(s.here, ok); i >= 0 {
+		return s.here[i], nil
+	}
+	return "", ErrNotHere
 }
 
 // Patient is one record.
@@ -152,12 +178,16 @@ func (s *Service) Provisional(ctx context.Context, by string, in Identity) (Pati
 }
 
 func (s *Service) open(ctx context.Context, by, typ string, in Identity, full bool) (Patient, error) {
-	in, err := s.clean(in, full)
+	dept, err := s.acting(typ, in.As)
+	if err != nil {
+		return Patient{}, err
+	}
+	in, err = s.clean(in, full)
 	if err != nil {
 		return Patient{}, err
 	}
 	id := "P" + ulid.Make().String()
-	if _, err := s.write(ctx, by, typ, id, in, func(tx *sql.Tx) error { return usedNIN(ctx, tx, in.NIN, id) }); err != nil {
+	if _, err := s.write(ctx, by, typ, id, patientEvent{in, dept}, func(tx *sql.Tx) error { return usedNIN(ctx, tx, in.NIN, id) }); err != nil {
 		return Patient{}, err
 	}
 	return s.patient(ctx, s.db, id)
@@ -169,7 +199,11 @@ func (s *Service) Confirm(ctx context.Context, by, id string, in Identity) (Pati
 	if err != nil {
 		return Patient{}, err
 	}
-	_, err = s.write(ctx, by, eventConfirmed, id, in, func(tx *sql.Tx) error {
+	dept, err := s.acting(eventConfirmed, in.As)
+	if err != nil {
+		return Patient{}, err
+	}
+	_, err = s.write(ctx, by, eventConfirmed, id, patientEvent{in, dept}, func(tx *sql.Tx) error {
 		p, err := s.patient(ctx, tx, id)
 		if err != nil {
 			return err
@@ -186,7 +220,8 @@ func (s *Service) Confirm(ctx context.Context, by, id string, in Identity) (Pati
 }
 
 type linkData struct {
-	Other string `json:"other"`
+	Other      string `json:"other"`
+	Department string `json:"department"`
 }
 
 // Link says that two records are one person, or undoes it. Nothing is merged:
@@ -199,7 +234,11 @@ func (s *Service) Link(ctx context.Context, by, id, other string, linked bool) e
 	if !linked {
 		typ = eventUnlinked
 	}
-	_, err := s.write(ctx, by, typ, id, linkData{other}, func(tx *sql.Tx) error {
+	dept, err := s.acting(typ, "")
+	if err != nil {
+		return err
+	}
+	_, err = s.write(ctx, by, typ, id, linkData{other, dept}, func(tx *sql.Tx) error {
 		for _, p := range []string{id, other} {
 			if _, err := s.patient(ctx, tx, p); err != nil {
 				return err
@@ -230,24 +269,28 @@ func usedNIN(ctx context.Context, tx *sql.Tx, n, id string) error {
 }
 
 // applyPatient makes the change an event describes, here or on any node that
-// receives it. from are the departments of the node that wrote it. Receiving
-// an event twice,
-// or a confirmation before the provisional record it confirms, changes nothing
-// more.
+// receives it. from are the departments of the node that wrote it: the
+// department the event names must be one of them, and allowed to write it.
+// Receiving an event twice, or a confirmation before the provisional record
+// it confirms, changes nothing more.
 func applyPatient(ctx context.Context, tx *sql.Tx, from []string, e feed.Event) error {
 	allowed, known := writers[e.Type]
 	if !known {
 		return invalid("unknown event %q", e.Type)
 	}
-	i := slices.IndexFunc(from, func(d string) bool { return slices.Contains(allowed, d) })
-	if i < 0 {
-		return invalid("%v may not write %s", from, e.Type)
+	writer := func(d string) error {
+		if !slices.Contains(from, d) || !slices.Contains(allowed, d) {
+			return invalid("%v may not write %s for %q", from, e.Type, d)
+		}
+		return nil
 	}
-	node := from[i]
 	if e.Type == eventLinked || e.Type == eventUnlinked {
 		var d linkData
 		if err := strict(e.Data, &d); err != nil || d.Other == "" || d.Other == e.Subject {
 			return invalid("bad link")
+		}
+		if err := writer(d.Department); err != nil {
+			return err
 		}
 		a, b := min(e.Subject, d.Other), max(e.Subject, d.Other)
 		_, err := tx.ExecContext(ctx,
@@ -256,10 +299,14 @@ func applyPatient(ctx context.Context, tx *sql.Tx, from []string, e feed.Event) 
 			a, b, e.Type == eventLinked, e.At, e.By)
 		return err
 	}
-	var in Identity
-	if err := strict(e.Data, &in); err != nil {
+	var pe patientEvent
+	if err := strict(e.Data, &pe); err != nil {
 		return invalid("%v", err)
 	}
+	if err := writer(pe.Department); err != nil {
+		return err
+	}
+	in, node := pe.Identity, pe.Department
 	if in.ApproxAge != nil || in.BirthYear < 1900 || in.BirthYear > 9999 {
 		return invalid("bad birth")
 	}
@@ -484,7 +531,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	})))
 	for path, linked := range map[string]bool{"link": true, "unlink": false} {
 		mux.Handle("POST /api/patients/{id}/"+path, s.staff.Require(staff.Register, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var in linkData
+			var in struct {
+				Other string `json:"other"`
+			}
 			if !read(w, r, &in) {
 				return
 			}
@@ -517,11 +566,16 @@ func (s *Service) postPatient(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch {
 	case in.Provisional && (p.Can(staff.Register) || p.CanIn(staff.OpenProvisional, "maternity")):
+		in.As = "admission"
+		if !p.Can(staff.Register) {
+			in.As = "maternity"
+		}
 		got, err = s.Provisional(r.Context(), p.ID, in.Identity)
 	case in.Provisional:
 		s.deny(w, r, p, staff.OpenProvisional)
 		return
 	case p.Can(staff.Register):
+		in.As = "admission"
 		got, err = s.Register(r.Context(), p.ID, in.Identity)
 	default:
 		s.deny(w, r, p, staff.Register)

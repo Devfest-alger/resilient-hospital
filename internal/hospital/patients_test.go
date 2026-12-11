@@ -283,16 +283,20 @@ func TestOnlyAdmissionAndMaternityWritePatients(t *testing.T) {
 	if _, err := maternity.Provisional(ctx, "midwife-1", Identity{Sex: "F", ApproxAge: age(30)}); err != nil {
 		t.Fatal(err)
 	}
-	// A pharmacy that writes patient events anyway is ignored by everyone.
-	if _, err := pharmacy.log.Write(ctx, feed.Draft{Type: "patient.registered", By: "x", To: config.Departments, Subject: "P-FAKE",
-		Data: json.RawMessage(`{"name_fr":"Fake","sex":"F","birth_date":"1990-01-01","approx_birth_year":1990}`)}); err != nil {
-		t.Fatal(err)
+	// A pharmacy that writes patient events anyway is ignored by everyone,
+	// in its own name or claiming to be admission. So is maternity claiming
+	// a full registration.
+	forge := func(n *tnode, subject, claim string) {
+		t.Helper()
+		if _, err := n.log.Write(ctx, feed.Draft{Type: "patient.registered", By: "x", To: config.Departments, Subject: subject,
+			Data: json.RawMessage(`{"name_fr":"Fake","sex":"F","birth_date":"1990-01-01","approx_birth_year":1990,"department":"` + claim + `"}`)}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// So is maternity claiming a full registration.
-	if _, err := maternity.log.Write(ctx, feed.Draft{Type: "patient.registered", By: "x", To: config.Departments, Subject: "P-FAKE2",
-		Data: json.RawMessage(`{"name_fr":"Fake","sex":"F","birth_date":"1990-01-01","approx_birth_year":1990}`)}); err != nil {
-		t.Fatal(err)
-	}
+	forge(pharmacy, "P-FAKE1", "pharmacy")
+	forge(pharmacy, "P-FAKE2", "admission")
+	forge(maternity, "P-FAKE3", "maternity")
+	forge(maternity, "P-FAKE4", "admission")
 	surgery := department(t, "surgery")
 	for _, from := range []*tnode{admission, maternity, pharmacy} {
 		copyEvents(t, from, surgery)
@@ -313,7 +317,7 @@ func TestOnlyAdmissionAndMaternityWritePatients(t *testing.T) {
 	// The forged events were refused for who wrote them: from admission,
 	// the same one is accepted.
 	if _, err := admission.log.Write(ctx, feed.Draft{Type: "patient.registered", By: "x", To: config.Departments, Subject: "P-REAL",
-		Data: json.RawMessage(`{"name_fr":"Fake","sex":"F","birth_date":"1990-01-01","approx_birth_year":1990}`)}); err != nil {
+		Data: json.RawMessage(`{"name_fr":"Fake","sex":"F","birth_date":"1990-01-01","approx_birth_year":1990,"department":"admission"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	copyEvents(t, admission, surgery)
@@ -446,7 +450,8 @@ func TestHTTPRegisterSearchAndRefusals(t *testing.T) {
 	if code, body = clerk.do("POST", "/api/patients", `{"name_fr":"Other","sex":"F","birth_date":"1990-01-01","nin":"109980314000123"}`); code != 409 || !strings.Contains(body, "Amina Benali") {
 		t.Fatalf("used NIN: %d %s", code, body)
 	}
-	if code, body = midwife.do("POST", "/api/patients", `{"provisional":true,"sex":"F","approx_age":27}`); code != 200 || !strings.Contains(body, `"identity_confirmed":false`) {
+	if code, body = midwife.do("POST", "/api/patients", `{"provisional":true,"sex":"F","approx_age":27}`); code != 200 || !strings.Contains(body, `"identity_confirmed":false`) ||
+		!strings.Contains(body, `"registered_in":"maternity"`) {
 		t.Fatalf("midwife opens a provisional patient: %d %s", code, body)
 	}
 	if code, _ = midwife.do("POST", "/api/patients", `{"name_fr":"X","sex":"F","birth_date":"1990-01-01"}`); code != 403 {
