@@ -136,9 +136,21 @@ Requests between departments, with work lists and "Not received. Call them.": [d
 
 Stays, beds, handover and discharge: [docs/stays.md](docs/stays.md).
 
+Urgent arrival, emergency cupboard and birth: [docs/care.md](docs/care.md).
+
+Laboratory: specimens, and results verified by a second person: [docs/laboratory.md](docs/laboratory.md).
+
+Pharmacy: dispensing and refilling cupboards: [docs/pharmacy.md](docs/pharmacy.md).
+
+Radiology: rooms, reports and the key image: [docs/radiology.md](docs/radiology.md).
+
+Surgery: operating rooms, readiness and handover after the operation: [docs/surgery.md](docs/surgery.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
+
+A new sealing key every week, and old ones destroyed once no waiting message needs them: [docs/key-rotation.md](docs/key-rotation.md).
 
 ## Joining the network
 

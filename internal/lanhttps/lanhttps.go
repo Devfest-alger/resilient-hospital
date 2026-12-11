@@ -2,8 +2,8 @@
 // its own certificate authority. A PC trusts that one authority, and then the
 // browser shows no warning for any node of the hospital.
 //
-// The authority key signs server certificates and nothing else. Keep it off
-// the nodes after setup.
+// The authority key signs server certificates and nothing else. It lives off
+// the nodes: each node gets only its own certificate and key.
 package lanhttps
 
 import (
@@ -94,6 +94,9 @@ func IssueServer(ca Pair, names []string, now time.Time) (Pair, error) {
 	if err != nil {
 		return Pair{}, err
 	}
+	if now.Before(caCert.NotBefore) || now.After(caCert.NotAfter) {
+		return Pair{}, errors.New("lanhttps: the authority has expired or is not valid yet")
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return Pair{}, err
@@ -109,6 +112,9 @@ func IssueServer(ca Pair, names []string, now time.Time) (Pair, error) {
 		NotAfter:     now.Add(serverLifetime),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if tmpl.NotAfter.After(caCert.NotAfter) {
+		tmpl.NotAfter = caCert.NotAfter // never outlive the authority
 	}
 	for _, n := range names {
 		if ip := net.ParseIP(n); ip != nil {
@@ -138,6 +144,9 @@ func parseCA(p Pair) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	key, ok := k.(*ecdsa.PrivateKey)
 	if err != nil || !ok {
 		return nil, nil, errors.New("lanhttps: the authority key must be ECDSA")
+	}
+	if !key.PublicKey.Equal(cert.PublicKey) {
+		return nil, nil, errors.New("lanhttps: the key is not the authority's")
 	}
 	return cert, key, nil
 }

@@ -13,5 +13,10 @@
 // Every entry has a new key. To end a hospital's access, stop listing it as a
 // receiver: the keys it holds open nothing written afterwards.
 //
+// Each hospital's sealing key changes every week (Keyring) and is announced
+// with the hospital's signature (Announce). Old keys are destroyed once no
+// waiting message can need them, so one stolen key opens a few weeks of
+// records at most. See docs/key-rotation.md.
+//
 // Store and forward the bytes Seal returned. Never encode an entry again.
 package envelope

@@ -43,7 +43,9 @@ func TestARequestFollowsItsStates(t *testing.T) {
 		want string
 	}{
 		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Accept, "", "") }, Accepted},
-		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Step, "collected", "") }, InProgress},
+		{func() (Request, error) {
+			return n.Collected(ctx, "lab-1", r.ID, Specimen{Number: "S-1", CollectedAt: time.Now().Format(time.RFC3339), Collector: "nurse-1"})
+		}, InProgress},
 		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Step, "received", "") }, InProgress},
 		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Done, "", "") }, DoneState},
 	} {
@@ -157,7 +159,10 @@ func TestCancelBeforeAndAfterWorkStarts(t *testing.T) {
 	}
 	b := send1(t, n, RequestIn{Patient: p, Kind: "surgery", From: "maternity", Priority: "normal", Reason: "invented"})
 	n.Act(ctx, "sur-1", b.ID, Accept, "", "")
-	n.Act(ctx, "sur-1", b.ID, Step, "scheduled", "")
+	theatre(t, n, "theatre-1")
+	if _, err := n.Schedule(ctx, "sur-1", b.ID, slotAt("theatre-1", 600, 90)); err != nil {
+		t.Fatal(err)
+	}
 	got, err = n.Cancel(ctx, "doctor-1", b.ID)
 	if err != nil || got.State != InProgress || !got.CancelAsked {
 		t.Fatalf("started: %+v %v", got, err)
