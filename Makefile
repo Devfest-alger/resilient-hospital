@@ -20,6 +20,7 @@ down:
 check:
 	./demo/network/check.sh lighthouses
 	./demo/network/check_firewall.sh
+	./demo/network/check_agree.sh
 
 stop-b:
 	$(COMPOSE) stop b-nebula b-gateway

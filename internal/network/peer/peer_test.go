@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
@@ -257,5 +258,70 @@ func TestAKeyThatIsNotOursInTheListIsRefusedAtStart(t *testing.T) {
 	b := &book{list: list(t, "A", "B", "C")}
 	if _, err := New("A", key("B"), b.read, slog.New(slog.DiscardHandler)); err == nil {
 		t.Fatal("started with another hospital's key")
+	}
+}
+
+// A long connection, as Raft uses, ends when the hospital leaves the list.
+func TestALongConnectionIsCutOff(t *testing.T) {
+	b := &book{list: list(t, "A", "B", "C", "D")}
+	server := node(t, "B", b, io.Discard)
+	server.HandleProtocol("test/1", func(conn net.Conn, caller string) {
+		if caller == "D" {
+			io.Copy(conn, conn)
+		}
+	})
+	heard := make(chan int, 9)
+	server.HandleProtocol("read/1", func(conn net.Conn, _ string) {
+		for {
+			n, err := conn.Read(make([]byte, 9))
+			if err != nil {
+				heard <- -1
+				return
+			}
+			heard <- n
+		}
+	})
+	address := serve(t, server)
+	if _, err := node(t, "D", b, io.Discard).Dial(t.Context(), "C", address, "test/1"); err == nil {
+		t.Error("B answered as C")
+	}
+	if _, err := node(t, "D", b, io.Discard).Dial(t.Context(), "B", address, "other/1"); err == nil {
+		t.Error("an unknown protocol was accepted")
+	}
+	// D keeps its own old list, and would go on.
+	conn, err := node(t, "D", &book{list: b.list}, io.Discard).Dial(t.Context(), "B", address, "test/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// One that the server only reads.
+	speak, err := node(t, "D", &book{list: b.list}, io.Discard).Dial(t.Context(), "B", address, "read/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer speak.Close()
+	speak.Write([]byte("x"))
+	if n := <-heard; n != 1 {
+		t.Fatalf("while listed, heard %d", n)
+	}
+	echo := func() error {
+		conn.SetDeadline(time.Now().Add(3 * time.Second))
+		if _, err := conn.Write([]byte("x")); err != nil {
+			return err
+		}
+		_, err := io.ReadFull(conn, make([]byte, 1))
+		return err
+	}
+	if err := echo(); err != nil {
+		t.Fatalf("while listed: %v", err)
+	}
+	b.set(list(t, "A", "B", "C"), nil)
+	time.Sleep(1100 * time.Millisecond)
+	if err := echo(); err == nil {
+		t.Fatal("still connected after leaving the list")
+	}
+	speak.Write([]byte("x"))
+	if n := <-heard; n != -1 {
+		t.Fatalf("after leaving the list, heard %d", n)
 	}
 }

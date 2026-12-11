@@ -8,6 +8,7 @@
 package peer
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -22,6 +23,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
@@ -52,7 +54,13 @@ type Peer struct {
 	cert tls.Certificate
 	list func() (*directory.List, error)
 	log  *slog.Logger
+
+	routes    map[string]Handler
+	protocols map[string]func(conn net.Conn, caller string)
 }
+
+// Handler answers a request from the hospital called caller.
+type Handler func(w http.ResponseWriter, r *http.Request, caller string)
 
 // New refuses a key that the list does not give to name. list reads the
 // accepted list anew.
@@ -69,7 +77,10 @@ func New(name string, key ed25519.PrivateKey, list func() (*directory.List, erro
 	if err != nil {
 		return nil, err
 	}
-	return &Peer{name, cert, list, log}, nil
+	p := &Peer{name: name, cert: cert, list: list, log: log,
+		routes: map[string]Handler{}, protocols: map[string]func(net.Conn, string){}}
+	p.Handle("GET /peer/hello", p.hello)
+	return p, nil
 }
 
 // certificate only carries the public key into TLS. Nothing in it is trusted:
@@ -113,6 +124,15 @@ func (p *Peer) identify(state tls.ConnectionState) (string, error) {
 	return m.Name, nil
 }
 
+// Handle adds a route to the peer port. Call it before Server.
+func (p *Peer) Handle(pattern string, h Handler) { p.routes[pattern] = h }
+
+// HandleProtocol gives connections that ask for protocol to h, which owns the
+// connection until it returns. Call it before Server.
+func (p *Peer) HandleProtocol(protocol string, h func(conn net.Conn, caller string)) {
+	p.protocols[protocol] = h
+}
+
 // Server is the peer port. Serve it with ServeTLS(listener, "", ""), on the
 // hospital's Nebula address only.
 func (p *Peer) Server() *http.Server {
@@ -120,7 +140,19 @@ func (p *Peer) Server() *http.Server {
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{p.cert},
 		ClientAuth:   tls.RequireAnyClientCert, // checked against the list below
-		NextProtos:   []string{"h2", "http/1.1"},
+		NextProtos:   []string{"http/1.1"},
+	}
+	protocols := map[string]func(*http.Server, *tls.Conn, http.Handler){}
+	for name, h := range p.protocols {
+		base.NextProtos = append(base.NextProtos, name)
+		protocols[name] = func(_ *http.Server, conn *tls.Conn, _ http.Handler) {
+			caller, err := p.identify(conn.ConnectionState())
+			if err != nil {
+				p.log.Warn("peer refused", "from", conn.RemoteAddr(), "reason", err)
+				return
+			}
+			h(p.watch(conn, caller), caller)
+		}
 	}
 	config := base.Clone()
 	config.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
@@ -137,10 +169,17 @@ func (p *Peer) Server() *http.Server {
 		return c, nil
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /peer/hello", p.hello)
+	for pattern, h := range p.routes {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if caller, ok := p.caller(w, r); ok {
+				h(w, r, caller)
+			}
+		})
+	}
 	return &http.Server{
 		Handler:           mux,
 		TLSConfig:         config,
+		TLSNextProto:      protocols,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       timeout,
 		WriteTimeout:      timeout,
@@ -150,29 +189,34 @@ func (p *Peer) Server() *http.Server {
 	}
 }
 
-func (p *Peer) hello(w http.ResponseWriter, r *http.Request) {
+// caller identifies who sent a request, or refuses it.
+func (p *Peer) caller(w http.ResponseWriter, r *http.Request) (string, bool) {
 	// Again for each request: an open connection outlives a change of list.
 	caller, err := p.identify(*r.TLS)
 	if err != nil {
 		p.log.Warn("peer refused", "from", r.RemoteAddr, "reason", err)
 		http.Error(w, "refused", http.StatusForbidden)
-		return
+		return "", false
 	}
 	if claims := r.Header.Get(announced); claims != "" && claims != caller {
 		p.log.Warn("peer refused", "from", r.RemoteAddr, "reason", "announced another name", "caller", caller, "claims", claims)
 		http.Error(w, "refused", http.StatusForbidden)
-		return
+		return "", false
 	}
+	return caller, true
+}
+
+func (p *Peer) hello(w http.ResponseWriter, _ *http.Request, caller string) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(Greeting{p.name, Version}); err != nil {
 		p.log.Debug("peer hello", "to", caller, "error", err)
 	}
 }
 
-// Hello asks the hospital called to, at address (host:port), to say who it is.
-// Whoever answers must hold that hospital's key.
-func (p *Peer) Hello(ctx context.Context, to, address string) (Greeting, error) {
-	config := &tls.Config{
+// expect is the TLS for calling the hospital called to. Whoever answers must
+// hold that hospital's key.
+func (p *Peer) expect(to string) *tls.Config {
+	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{p.cert},
 		// No authority and no host name: the key alone is checked, below.
@@ -188,8 +232,93 @@ func (p *Peer) Hello(ctx context.Context, to, address string) (Greeting, error) 
 			return nil
 		},
 	}
+}
+
+// Dial opens a connection to the hospital called to, at address (host:port),
+// for a protocol its peer port was given with HandleProtocol.
+func (p *Peer) Dial(ctx context.Context, to, address, protocol string) (net.Conn, error) {
+	config := p.expect(to)
+	config.NextProtos = []string{protocol}
+	raw, err := (&tls.Dialer{Config: config}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	conn := raw.(*tls.Conn)
+	if got := conn.ConnectionState().NegotiatedProtocol; got != protocol {
+		conn.Close()
+		return nil, fmt.Errorf("hospital %s does not speak %s", to, protocol)
+	}
+	return p.watch(conn, to), nil
+}
+
+// watch closes a long connection once the list no longer gives its key to the
+// same hospital. It looks at most once a second, when something moves.
+func (p *Peer) watch(conn *tls.Conn, name string) net.Conn {
+	state := conn.ConnectionState()
+	return &watched{Conn: conn, seen: time.Now(), check: func() error {
+		now, err := p.identify(state)
+		if err == nil && now != name {
+			err = fmt.Errorf("the key is now %s's, not %s's", now, name)
+		}
+		if err != nil {
+			p.log.Warn("peer cut off", "hospital", name, "reason", err)
+		}
+		return err
+	}}
+}
+
+type watched struct {
+	net.Conn
+	check func() error
+	mu    sync.Mutex
+	seen  time.Time
+}
+
+func (w *watched) allowed() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if time.Since(w.seen) < time.Second {
+		return nil
+	}
+	if err := w.check(); err != nil {
+		w.Conn.Close()
+		return err
+	}
+	w.seen = time.Now()
+	return nil
+}
+
+func (w *watched) Read(b []byte) (int, error) {
+	n, err := w.Conn.Read(b)
+	if bad := w.allowed(); bad != nil {
+		return 0, bad // after the wait: what arrived is not handed over
+	}
+	return n, err
+}
+
+func (w *watched) Write(b []byte) (int, error) {
+	if err := w.allowed(); err != nil {
+		return 0, err
+	}
+	return w.Conn.Write(b)
+}
+
+// StatusError is an answer other than 200.
+type StatusError struct {
+	Hospital string
+	Code     int
+	Status   string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("hospital %s answered %s", e.Hospital, e.Status)
+}
+
+// Call sends one request to the hospital called to, at address (host:port),
+// and returns at most max bytes of its answer.
+func (p *Peer) Call(ctx context.Context, to, address, method, path string, body []byte, max int64) ([]byte, error) {
 	transport := &http.Transport{
-		TLSClientConfig: config,
+		TLSClientConfig: p.expect(to),
 		DialContext:     (&net.Dialer{Timeout: timeout}).DialContext,
 		Proxy:           nil, // never through a proxy
 	}
@@ -199,21 +328,37 @@ func (p *Peer) Hello(ctx context.Context, to, address string) (Greeting, error) 
 		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+address+"/peer/hello", nil)
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+address+path, bytes.NewReader(body))
 	if err != nil {
-		return Greeting{}, err
+		return nil, err
 	}
 	req.Header.Set(announced, p.name)
 	resp, err := client.Do(req)
 	if err != nil {
-		return Greeting{}, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Greeting{}, fmt.Errorf("hospital %s answered %s", to, resp.Status)
+		return nil, &StatusError{to, resp.StatusCode, resp.Status}
+	}
+	got, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(got)) > max {
+		return nil, fmt.Errorf("hospital %s: the answer is too long", to)
+	}
+	return got, nil
+}
+
+// Hello asks the hospital called to, at address (host:port), to say who it is.
+func (p *Peer) Hello(ctx context.Context, to, address string) (Greeting, error) {
+	raw, err := p.Call(ctx, to, address, http.MethodGet, "/peer/hello", nil, maxReply)
+	if err != nil {
+		return Greeting{}, err
 	}
 	var got Greeting
-	d := json.NewDecoder(io.LimitReader(resp.Body, maxReply))
+	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&got); err != nil {
 		return Greeting{}, fmt.Errorf("hospital %s: %w", to, err)

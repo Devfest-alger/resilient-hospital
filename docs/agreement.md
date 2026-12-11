@@ -1,0 +1,63 @@
+# How hospitals agree (issue #39)
+
+Three hospitals keep one list of entries, the same and in the same order, with
+no central server. An entry is agreed once two of the three stored it. We use
+Raft, through `hashicorp/raft`.
+
+| What happens | Result |
+|---|---|
+| One hospital stops | The other two go on. It receives what it missed |
+| The leader stops | Another takes over, in about 2 seconds |
+| Two stop, or a network cut leaves one alone | Nothing new is agreed. Local work goes on |
+| A hospital loses its disk | It starts empty and receives everything again |
+
+Raft uses the peer port (8443, TLS 1.3, keys from the signed list), so no other
+port is open.
+
+## Look
+
+On a gateway:
+
+```sh
+hospital agree status -config config.yaml
+hospital agree list -config config.yaml                          # position, fingerprint, size
+hospital agree test -config config.yaml -text "invented text"    # adds an entry
+```
+
+`make check` runs every case on the three demo hospitals.
+
+## Use it in code
+
+`Propose(ctx, entry)` answers once the entry is agreed **and saved here**. On
+`ErrNotAgreed`, keep the entry and propose it again later: the same bytes are
+never added twice. `Entries(ctx, after, limit)` reads the list.
+
+## Starting
+
+The first time, all three hospitals must be reachable once. After that, two are
+enough. Data is in the `agreement` folder of the data folder. Keep it or delete
+it as a whole, never in part.
+
+## A lost disk
+
+A hospital that lost its disk has also forgotten what it had stored. If it voted
+at once, this could happen:
+
+1. A and B agree on an entry while C is off.
+2. B loses its disk, and A stops.
+3. B and C are two of three. Plain Raft lets them choose a leader, and the
+   agreed entry is erased.
+
+So such a hospital **does not vote until it has caught up** with a leader that
+proved it still leads. In the case above, B and C wait for A.
+
+If two hospitals lose their disks together, agreement stops until people decide
+what to do: the third may hold entries that only it has.
+
+## Limits
+
+- It handles hospitals that stop, not one that cheats. That needs four voters.
+- What an entry may contain is not checked yet: #40.
+- A hospital that joins the list later does not vote, and does not receive the
+  agreed list, yet.
+- One removed from the list is cut off, but still counts as one of the three.
