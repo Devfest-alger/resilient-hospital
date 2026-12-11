@@ -4,7 +4,8 @@
 //
 //	h  the header: who wrote it, which file, which ID. Readable by everyone
 //	g  the entry's key, locked with HPKE (RFC 9180) once for each receiver
-//	c  the content, compressed and locked with the entry's key
+//	c  the content, compressed, filled with zeros to 4, 16 or 64 KB, and
+//	   locked with the entry's key
 //
 // The author's hospital signs all three, including the list of receivers. The
 // header is also bound into both locks, so a lock moved under another header
