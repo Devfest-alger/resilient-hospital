@@ -4,4 +4,4 @@ departments: [admission, maternity, laboratory, pharmacy, radiology, surgery]
 gateway: true              # true on exactly one node per hospital
 listen: "127.0.0.1:8080"
 data: ./data
-network: ./network.yaml    # gateway only. Not read yet
+network: ./network.yaml    # gateway only. Without the file, no peers

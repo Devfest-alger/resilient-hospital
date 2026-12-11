@@ -302,6 +302,17 @@ func (l *List) SigningKey(name string) (ed25519.PublicKey, bool) {
 	return m.SigningKey, true
 }
 
+// HospitalByKey gives the listed hospital that holds key. It is how a caller is
+// identified: never by its address or by what it says.
+func (l *List) HospitalByKey(key ed25519.PublicKey) (Member, bool) {
+	for _, m := range l.content.Members {
+		if m.Type == "hospital" && key.Equal(ed25519.PublicKey(m.SigningKey)) {
+			return m.clone(), true
+		}
+	}
+	return Member{}, false
+}
+
 // SealingKey gives the key records for a member are locked with.
 func (l *List) SealingKey(name string) (hpke.PublicKey, bool) {
 	m, ok := l.Member(name)

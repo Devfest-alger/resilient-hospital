@@ -3,6 +3,7 @@
 //	hospital -config <file>      run the node
 //	hospital keygen -dir <dir>   make the node's key and print its fingerprint
 //	hospital directory ...       handle the signed list of hospitals
+//	hospital peer hello ...      ask another hospital who it is
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain
 package main
@@ -35,6 +36,8 @@ func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "directory" {
 		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "peer" {
+		err = runPeer(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "https" {
 		err = runHTTPS(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
@@ -87,6 +90,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	defer n.Close()
 
+	peers, err := loadNetwork(cfg, logger)
+	if err != nil {
+		return err
+	}
+
 	screens, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
@@ -107,7 +115,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	if handler, tlsConfig := n.NodePort(); handler != nil {
 		host, _, _ := net.SplitHostPort(cfg.Listen)
-		ln, err := net.Listen("tcp", net.JoinHostPort(host, node.Port))
+		address := net.JoinHostPort(host, node.Port)
+		if peers != nil {
+			address = peers.departments
+		}
+		ln, err := net.Listen("tcp", address)
 		if err != nil {
 			screens.Close()
 			return fmt.Errorf("node port: %w", err)
@@ -124,6 +136,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		defer wg.Done()
 		n.Run(ctx)
 	}()
+	if peers != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			servePeer(ctx, peers.address, peers.peer.Server(), logger)
+		}()
+	}
 	err = serve(ctx, servers...)
 	cancel()
 	wg.Wait() // the reader stops before the database closes

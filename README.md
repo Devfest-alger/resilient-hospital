@@ -64,7 +64,7 @@ flowchart LR
 ```
 
 Screens, from this computer only: A <https://127.0.0.1:18080>, B on port 18180,
-C on 18280. The program does not send anything between hospitals yet (#7).
+C on 18280. After pulling a change to the demo, run `make down` before `make up`.
 
 The three Nebula containers share one pretend internet. Each closes everything
 there except Nebula's UDP port 4242, as a hospital's firewall would
@@ -80,6 +80,40 @@ Over Nebula, deny by default:
 | Anyone else | Nothing: no tunnel |
 
 Nebula drops silently, so a refused member sees a timeout.
+
+### How hospitals talk
+
+HTTPS inside Nebula, TLS 1.3, port 8443, on the hospital's Nebula address only.
+Each side proves it holds the signing key that the signed list gives that
+hospital. The address and the name a caller gives identify nobody.
+
+```mermaid
+sequenceDiagram
+    participant A as A's gateway
+    participant B as B's gateway
+    A->>B: connect, with a certificate holding A's key
+    B->>B: is this key a hospital's in the list?
+    B-->>A: certificate holding B's key
+    A->>A: is this the key the list gives B?
+    A->>B: GET /peer/hello (claims "A")
+    B->>B: does the claim match the key?
+    B-->>A: {"name":"B","version":1}
+```
+
+```sh
+podman exec hospitals-a-gateway /hospital peer hello -config /etc/hospital/config.yaml -to B
+```
+
+The configuration's `network` file, on a gateway:
+
+```yaml
+key: /var/lib/hospital/hospital.key     # from "hospital directory keygen"
+departments_listen: 10.89.45.250:8443   # only when departments are other machines
+```
+
+The list is read again before every decision, so importing a new one takes
+effect at once: a removed hospital is cut off, and a list that cannot be read
+refuses everyone.
 
 ### How nodes keep in step
 

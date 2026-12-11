@@ -49,6 +49,26 @@ for from in b:11 c:11 a:12 a:13; do
 	done
 done
 
+# Issue #7: the hospitals say hello, over mutual TLS with keys from the list.
+hello() { # from, to: waits for the peer port, which opens once Nebula is up
+	for _ in $(seq 20); do
+		[ "$(podman exec "hospitals-$1-gateway" /hospital peer hello -config /etc/hospital/config.yaml -to "$2" 2>/dev/null)" = "$2 version 1" ] && return 0
+		sleep 1
+	done
+	return 1
+}
+for pair in a:B a:C b:A b:C c:A c:B; do
+	expect "$(echo "${pair%:*}" | tr abc ABC) calls ${pair#*:} and gets its name" hello "${pair%:*}" "${pair#*:}"
+done
+# The peer port is on the Nebula address and no other. Asked from inside the
+# hospital's own network space, so no firewall can be what closes it.
+for h in a:1 b:2 c:3; do
+	name=$(echo "${h%:*}" | tr abc ABC)
+	expect "$name's peer port answers on 10.42.${h#*:}.1" podman exec "hospitals-${h%:*}-nebula" nc -z -w 3 "10.42.${h#*:}.1" 8443
+	expect "$name's peer port is not on the shared network" closed "${h%:*}" "10.89.44.1${h#*:}" 8443
+	expect "$name's peer port is not on the loopback" closed "${h%:*}" 127.0.0.1 8443
+done
+
 if [ "${1:-}" = lighthouses ]; then
 	# Restarting C's Nebula forgets its tunnels, so the next one is new.
 	for pair in a:2 b:1; do

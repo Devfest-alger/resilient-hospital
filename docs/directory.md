@@ -95,7 +95,7 @@ without `-fingerprint`. To hand the current list to another hospital, copy
 
 ## Not done yet
 
-- The running program does not read the list yet. The network issues (#7, #22)
-  will.
+- A gateway reads the list to know who may call it (#7). Its peer port uses the
+  hospital's signing key for TLS.
 - Removing a founding hospital is not possible.
 - Whoever can write to a node's data folder can replace its stored list.

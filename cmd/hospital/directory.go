@@ -222,23 +222,15 @@ func show(file string, out io.Writer) error {
 }
 
 func sign(file, keyPath string, out io.Writer) error {
-	text, err := os.ReadFile(keyPath)
+	name, key, err := readSigningKey(keyPath)
 	if err != nil {
 		return err
-	}
-	var k keyFile
-	if err := yaml.Unmarshal(text, &k); err != nil {
-		return fmt.Errorf("key file %s is not readable", keyPath) // never echo its content
-	}
-	seed, err := base64.StdEncoding.DecodeString(k.SigningKey)
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return fmt.Errorf("key file %s holds no signing key", keyPath)
 	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
-	signed, err := directory.Sign(raw, k.Name, ed25519.NewKeyFromSeed(seed))
+	signed, err := directory.Sign(raw, name, key)
 	if err != nil {
 		return err
 	}
@@ -246,6 +238,24 @@ func sign(file, keyPath string, out io.Writer) error {
 		return err
 	}
 	return show(file, out)
+}
+
+// readSigningKey reads a hospital's key file. Its errors never repeat the
+// file's content.
+func readSigningKey(path string) (string, ed25519.PrivateKey, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return "", nil, err
+	}
+	var k keyFile
+	if err := yaml.Unmarshal(text, &k); err != nil {
+		return "", nil, fmt.Errorf("key file %s is not readable", path)
+	}
+	seed, err := base64.StdEncoding.DecodeString(k.SigningKey)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return "", nil, fmt.Errorf("key file %s holds no signing key", path)
+	}
+	return k.Name, ed25519.NewKeyFromSeed(seed), nil
 }
 
 func importList(data, file, fingerprint string, out io.Writer) error {

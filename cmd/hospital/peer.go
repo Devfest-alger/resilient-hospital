@@ -1,0 +1,171 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/Devfest-alger/resilient-hospital/internal/config"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/peer"
+)
+
+const peerUsage = "usage: hospital peer hello -config <file> -to <hospital>"
+
+// networkFile is the file the configuration's "network" points at, on the
+// gateway. Where other hospitals are, and who they are, comes from the signed
+// list in the data folder, never from here.
+type networkFile struct {
+	// Key is this hospital's key file, from "hospital directory keygen".
+	Key string `yaml:"key"`
+	// DepartmentsListen is where the department nodes reach this gateway. It is
+	// needed when there are any: the port is also the one hospitals use.
+	DepartmentsListen string `yaml:"departments_listen"`
+}
+
+// gatewayNetwork is what a gateway needs to talk to other hospitals.
+type gatewayNetwork struct {
+	peer        *peer.Peer
+	list        func() (*directory.List, error)
+	address     string // this hospital's own, from the signed list
+	departments string
+}
+
+// loadNetwork returns nil on a node that talks to no other hospital: a
+// department, or a gateway whose network file does not exist.
+func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
+	if c.Network == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(c.Network)
+	if errors.Is(err, fs.ErrNotExist) {
+		log.Warn("no network file: this node does not talk to other hospitals", "network", c.Network)
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("network file: %w", err)
+	}
+	var f networkFile
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("network file %s: %w", c.Network, err)
+	}
+	if f.Key == "" {
+		return nil, fmt.Errorf("network file %s: key: required, this hospital's key file", c.Network)
+	}
+	name, key, err := readSigningKey(f.Key)
+	if err != nil {
+		return nil, err
+	}
+	if name != c.Hospital {
+		return nil, fmt.Errorf("the signed list does not give this key to hospital %s: %s is %s's", c.Hospital, f.Key, name)
+	}
+	stored := filepath.Join(c.Data, storedDirectory)
+	list := func() (*directory.List, error) {
+		raw, err := os.ReadFile(stored)
+		if err != nil {
+			return nil, err
+		}
+		return directory.Load(raw)
+	}
+	p, err := peer.New(c.Hospital, key, list, log)
+	if err != nil {
+		return nil, err
+	}
+	l, err := list()
+	if err != nil {
+		return nil, err
+	}
+	me, _ := l.Member(c.Hospital) // peer.New found it
+	g := &gatewayNetwork{peer: p, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port)}
+
+	if len(c.Siblings) > 0 {
+		host, _, err := net.SplitHostPort(f.DepartmentsListen)
+		ip := net.ParseIP(host)
+		if err != nil || ip == nil || ip.IsUnspecified() || f.DepartmentsListen == g.address {
+			return nil, fmt.Errorf("network file %s: departments_listen: required with departments, one address of the hospital's own network and port %s, not %q",
+				c.Network, peer.Port, f.DepartmentsListen)
+		}
+		g.departments = f.DepartmentsListen
+	}
+	return g, nil
+}
+
+// servePeer opens the peer port on the Nebula address, which may appear after
+// the program starts. The hospital's own work never waits for it.
+func servePeer(ctx context.Context, address string, srv *http.Server, log *slog.Logger) {
+	var ln net.Listener
+	for waiting := false; ; waiting = true {
+		var err error
+		if ln, err = net.Listen("tcp", address); err == nil {
+			break
+		}
+		if !waiting {
+			log.Warn("peer port not open yet, trying again", "address", address, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	log.Info("peer port open", "address", address)
+	if err := serve(ctx, served{srv, ln}); err != nil {
+		log.Error("peer port", "error", err)
+	}
+}
+
+// runPeer handles "hospital peer hello": ask another hospital who it is.
+func runPeer(ctx context.Context, args []string, out, stderr io.Writer) error {
+	if len(args) == 0 || args[0] != "hello" {
+		return errors.New(peerUsage)
+	}
+	flags := flag.NewFlagSet("hospital peer hello", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	path := flags.String("config", "", "this node's configuration file")
+	to := flags.String("to", "", "the other hospital")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *path == "" || *to == "" || flags.NArg() > 0 {
+		return errors.New(peerUsage)
+	}
+	c, err := config.Load(*path)
+	if err != nil {
+		return err
+	}
+	g, err := loadNetwork(c, slog.New(slog.NewTextHandler(stderr, nil)))
+	if err != nil {
+		return err
+	}
+	if g == nil {
+		return errors.New("this node does not talk to other hospitals")
+	}
+	l, err := g.list()
+	if err != nil {
+		return err
+	}
+	m, ok := l.Member(*to)
+	if !ok || m.Type != "hospital" {
+		return fmt.Errorf("%s is not a hospital in the signed list", *to)
+	}
+	got, err := g.peer.Hello(ctx, *to, net.JoinHostPort(m.Address.String(), peer.Port))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "%s version %d\n", got.Name, got.Version)
+	return err
+}

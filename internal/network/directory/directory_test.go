@@ -385,3 +385,24 @@ func TestNebulaAuthoritiesAreThoseOfListedHospitals(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// A caller is identified by its key, and only hospitals are callers (#7).
+func TestHospitalByKey(t *testing.T) {
+	c := content(2)
+	c.Members = append(c.Members, member("labX", "lab", "10.42.1.9", "10.42.1.0/24"))
+	l, err := founding(t).Update(signed(t, c, "A", "B"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := l.HospitalByKey(signKey("B").Public().(ed25519.PublicKey)); !ok || m.Name != "B" {
+		t.Errorf("B's key: %q %v", m.Name, ok)
+	}
+	for _, label := range []string{"labX", "stranger"} {
+		if m, ok := l.HospitalByKey(signKey(label).Public().(ed25519.PublicKey)); ok {
+			t.Errorf("%s accepted as %q", label, m.Name)
+		}
+	}
+	if _, ok := l.HospitalByKey(nil); ok {
+		t.Error("no key accepted")
+	}
+}
