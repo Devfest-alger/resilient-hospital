@@ -72,6 +72,18 @@ hello() { # from, to: waits for the peer port, which opens once Nebula is up
 for pair in a:B a:C b:A b:C c:A c:B; do
 	expect "$(echo "${pair%:*}" | tr abc ABC) calls ${pair#*:} and gets its name" hello "${pair%:*}" "${pair#*:}"
 done
+# Issue #22: a machine with a valid Nebula certificate, but a key the signed
+# list does not hold, is refused. It runs inside B's network space, with B's
+# real Nebula certificate, and claims to be B. B's own program, from the same
+# place, gets in above: only the key differs.
+HELPER=docker.io/library/golang:1.27.5-alpine
+stranger() { # from, to address
+	out=$(podman run --rm --network "container:hospitals-$1-gateway" -v "$PWD/stranger:/s:ro,z" -e GOFLAGS=-buildvcs=false \
+		"$HELPER" go run /s/main.go "$2:8443" "$(echo "$1" | tr abc ABC)" 2>&1)
+	case "$out" in refused:*) ;; *) echo "     $out"; return 1 ;; esac
+	podman logs hospitals-a-gateway 2>&1 | grep -q 'peer refused.*belongs to no hospital in the signed list'
+}
+expect "a valid Nebula certificate with an unknown key is refused (B's machine calls A)" stranger b 10.42.1.1
 # The peer port is on the Nebula address and no other. Asked from inside the
 # hospital's own network space, so no firewall can be what closes it.
 for h in a:1 b:2 c:3; do

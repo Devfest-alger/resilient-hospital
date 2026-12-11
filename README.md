@@ -115,6 +115,15 @@ The list is read again before every decision, so importing a new one takes
 effect at once: a removed hospital is cut off, and a list that cannot be read
 refuses everyone.
 
+**Stealing one hospital's Nebula authority is not enough (#22).** It lets a
+thief admit a machine to Nebula, but that machine still needs a key from the
+signed list to be heard. `make up` proves it on the running demo: a program
+on B's machine, with B's real Nebula certificate, calls A with a new key while
+claiming to be B, and A refuses it (`remote error: tls: bad certificate`, and
+"the key belongs to no hospital in the signed list" in A's log). B's own
+program, from the same machine, gets in. The attacker is
+[`demo/network/stranger`](demo/network/stranger/main.go).
+
 ### How nodes keep in step
 
 - Each node saves its own actions as numbered events in its database, in the
