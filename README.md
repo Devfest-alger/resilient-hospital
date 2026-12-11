@@ -114,6 +114,10 @@ demo with `./demo/network/check_shared.sh`.
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 
+`hospital peers -config <gateway.yaml>` and `GET /api/network/status` show each
+other hospital as reachable or last seen, with the messages waiting for it. The
+gateway checks every 10 seconds, and the route needs a signed-in account.
+
 How much one hospital may ask of another, the size of a message and how a received
 note is shown: see [docs/limits.md](docs/limits.md).
 

@@ -6,6 +6,7 @@
 //	hospital peer hello ...      ask another hospital who it is
 //	hospital peer send ...       write to another hospital; it waits while that one is down
 //	hospital peer messages ...   what this hospital sent and received
+//	hospital peers ...           which hospitals can be reached, and messages waiting
 //	hospital agree ...           see what the hospitals agreed on
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain
@@ -33,6 +34,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/lanhttps"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/agree"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/status"
 	"github.com/Devfest-alger/resilient-hospital/internal/node"
 	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
 	"github.com/Devfest-alger/resilient-hospital/web"
@@ -46,6 +48,8 @@ func main() {
 		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "peer" {
 		err = runPeer(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "peers" {
+		err = runPeers(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "agree" {
 		err = runAgree(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "https" {
@@ -127,7 +131,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			extra = append(extra, add)
 		}
 	}
-	handler := routes(n.API(extra...))
+	api := n.API(extra...)
+	var network *status.Tracker
+	if peers != nil {
+		// Before the peer port opens: it serves the command "hospital peers".
+		network = openStatus(cfg, n, peers, logger)
+		api = withNetworkStatus(api, n.Staff, network)
+	}
+	handler := routes(api)
 	if screenTLS != nil {
 		handler = lanhttps.Secure(handler)
 	}
@@ -177,6 +188,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// hospitals, which wait in the outbox while one is down (#8).
 		messages := openQueue(cfg, n, peers, logger)
 		wg.Go(func() { messages.Run(ctx) })
+		wg.Go(func() { network.Run(ctx) })
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
