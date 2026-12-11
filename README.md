@@ -18,6 +18,10 @@ make build && make test
 curl http://127.0.0.1:8080/healthz
 ```
 
+## Signed list of hospitals
+
+Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
+
 ## Milestones
 
 1. **Core 1: hospitals talk over Nebula.** Three hospitals exchange a message and recover from an outage.
