@@ -107,6 +107,9 @@ podman exec hospitals-a-gateway /hospital peer hello -config /etc/hospital/confi
 The hospitals agree on one list of entries over this port:
 see [docs/agreement.md](docs/agreement.md).
 
+A message to a hospital that is down waits in the outbox, then arrives exactly
+once: see [docs/messages.md](docs/messages.md).
+
 The configuration's `network` file, on a gateway:
 
 ```yaml
