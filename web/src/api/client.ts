@@ -3,12 +3,15 @@ import type { Reply } from './types'
 
 export const isMockAll = import.meta.env.VITE_MOCK === 'all'
 
+// `data` is set only on the 409s that carry it: `exists` (the patient) and `decide` (the open requests).
 export class ApiError extends Error {
   readonly code: string
+  readonly data: unknown
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, data: unknown = null) {
     super(message)
     this.code = code
+    this.data = data
   }
 }
 
@@ -47,8 +50,8 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<Re
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? {} : { 'Content-Type': body instanceof Blob ? body.type : 'application/json' },
+    body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
   })
   return (await response.json()) as Reply<T>
 }
@@ -66,7 +69,7 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     if (reply.error.code === 'locked' || reply.error.code === 'signed_out') {
       endedListeners.forEach((listener) => listener())
     }
-    throw new ApiError(reply.error.code, reply.error.message)
+    throw new ApiError(reply.error.code, reply.error.message, reply.data)
   }
   return reply.data as T
 }

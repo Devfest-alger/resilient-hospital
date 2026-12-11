@@ -1,15 +1,11 @@
-import type { Person, Reply, SiblingState } from '../types'
+import type { Reply, SiblingState } from '../types'
+import { hospitalReply } from './hospital'
+import { people } from './store'
 
 // Answers every route when VITE_MOCK=all, so the screens run with no node.
-// Invented data only.
+// Invented data only. The staff numbers in store.ts each sign in with a different role.
 
 const SIGNED_IN = 'wasl.mock.signed-in'
-const person: Person = {
-  id: 'staff-017',
-  name: 'Salima Haddad',
-  roles: [{ role: 'nurse', department: 'maternity' }],
-  disabled: false,
-}
 
 const ok = <T>(data: unknown): Reply<T> => ({ data: data as T, error: null })
 const fail = <T>(code: string, message: string): Reply<T> => ({ data: null, error: { code, message } })
@@ -25,13 +21,14 @@ function departments(): SiblingState[] {
 }
 
 export async function mockReply<T>(method: string, path: string, body?: unknown): Promise<Reply<T>> {
-  const signedIn = sessionStorage.getItem(SIGNED_IN) === '1'
+  const person = people.find((p) => p.id === sessionStorage.getItem(SIGNED_IN))
   const route = `${method} ${path}`
   if (route === 'POST /api/session') {
-    const { password } = body as { id: string; password: string }
-    if (password.length < 10) return fail('wrong', 'wrong number or password')
-    sessionStorage.setItem(SIGNED_IN, '1')
-    return ok(person)
+    const { id, password } = body as { id: string; password: string }
+    const found = people.find((p) => p.id === id.trim().toLowerCase())
+    if (!found || password.length < 10) return fail('wrong', 'wrong number or password')
+    sessionStorage.setItem(SIGNED_IN, found.id)
+    return ok(found)
   }
   if (route === 'DELETE /api/session') {
     sessionStorage.removeItem(SIGNED_IN)
@@ -39,7 +36,7 @@ export async function mockReply<T>(method: string, path: string, body?: unknown)
   }
   // Like the node: the banner's data needs no session.
   if (route === 'GET /api/departments/status') return ok(departments())
-  if (!signedIn) return fail('signed_out', 'sign in first')
+  if (!person) return fail('signed_out', 'sign in first')
   switch (route) {
     case 'GET /api/session':
       return ok(person)
@@ -47,6 +44,6 @@ export async function mockReply<T>(method: string, path: string, body?: unknown)
     case 'POST /api/session/lock':
       return ok('ok')
     default:
-      return fail('not_found', `no mock for ${route}`)
+      return hospitalReply(method, path, body, { id: person.id, department: person.roles[0].department }) as Reply<T>
   }
 }
