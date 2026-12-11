@@ -105,6 +105,22 @@ Round 6 board: "Screens · round 6 · spec" (156:2445). Each screen is shown in 
 | 6 | #38 | S10a Audit | 156:2694 | mocked until a read route exists |
 | 7 | #41, #45, #46 | S6 Shared file · S7a Transfer, ask and confirm · S7b Transfer, agree at B · printed form · S8 Receive at B | 169:4305, 163:2928, 156:2468, 165:59 / 165:154, 166:2826 | mocked until their routes exist |
 
+**Drafts, not reviewed: do not build yet.** S12–S18 (round 6b) give a screen to the backend features that had none. They wait for the user's review, then get their own issues. All use a list column of 806 px and a detail column of 560 px, built from existing components only (Section label, Field, Button, Request status, Inbox row 133:1125, State glyph, Bed status).
+
+| Screen | Figma | Who | Routes and rules |
+|---|---|---|---|
+| S12 New request | 184:3323 | doctor | `POST /api/requests`. The kind picks the department; only a handover asks for `to`. Allergies shown as "Part avec la demande". Without `request.create` the button is disabled: "Votre rôle ne permet pas de créer une demande : réservé aux médecins." |
+| S13 Discharge | 184:4543 | doctor of the responsible team | `POST /api/stays/{id}/discharge {decisions}`. On 409 `decide`, each open request in `data` is a row with Garder / Annuler; "Confirmer la sortie" stays disabled until every row is decided. The bed then becomes `to_clean` |
+| S13b Handover | 184:4728 | nurse (`handover.accept`) | `box=in`, kind handover. Note: done, watch, medicines, next_check. `POST …/accept`, or decline with a reason |
+| S14 Birth and cupboard | 184:4861 | nurse | `care {kind: birth, children[{born_at, sex, weight_grams}]}` with "+ Ajouter un enfant"; `care {kind: medicine}` (needs `medicine.give`); `GET /api/stock?location=maternity` |
+| S15a Specimen | 185:3551 | nurse (`specimen.collect`) | `POST …/specimen {number, collected_at, collector}` |
+| S15b Result entry | 185:3680 | lab_technician | `…/step {received}`, `…/result {values[{test, value, unit}]}` (one row of three fields per value), `…/decline {reason}` ("Tube refusé…") |
+| S16 Radiology | 186:3733 | radiology_staff | Inbox and a slot list per room from `/schedule {room, start, end}`; steps arrived, performed; `/report {conclusion}`, `PUT /report/image` (one PNG or JPEG, 2 MB), `/report/release` |
+| S17 Surgery | 186:3934 | doctor (surgery) | `/api/rooms` (free, reserved, in_use, to_clean), `/api/rooms/{label}/clean`; `/readiness {checked}`: identity_checked, consent, allergies_read, blood_available, team_present, room_ready; `/start {reason}` is required when an item is missing, as a Danger button |
+| S18 Identity | 187:3863 | admission_clerk | Provisional patients (`identity_confirmed: false`); `/confirm` with name_fr, name_ar (right aligned, Vazirmatn), sex, birth_date, nin, hospital_number; `possible_duplicates` with "Lier les dossiers" (`/link`) and "Ne pas lier" (screen only); 409 `exists` opens the existing record |
+
+S6 (169:4305) changed too: shorter share item texts, and the column hugs its content.
+
 ## 7. API client
 
 `src/api/` has one typed function per route. Every call goes through `call()`.
@@ -248,6 +264,11 @@ Listed on #84 (https://github.com/Devfest-alger/resilient-hospital/issues/84#iss
 7. Medicine names in French and Arabic.
 8. Phone numbers of departments and hospitals, for "appelez".
 9. Vital signs and notes after arrival: no care entry kind holds them.
+
+From the S12–S18 drafts, not yet raised on #84:
+
+10. No route to dismiss a possible duplicate, so "Ne pas lier" only hides it on the screen.
+11. Surgery room states have no component of their own: S17 reuses Bed status with other words.
 
 ## 11. Tests
 
