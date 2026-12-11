@@ -1,0 +1,16 @@
+FROM docker.io/library/alpine:3.22
+
+ARG TARGETARCH
+ARG VERSION=1.12.0
+
+# Checksums from the release's SHASUM256.txt
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) sum=44bf6ae565cf7e5391ca49e8c5f9e3b825755c385eacf79a1f0d28a0b7d3fe51 ;; \
+      arm64) sum=1279bdde8ccaa0e8c0f90276a295cb471a1d10b5a5308d68d3ed519803df503a ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    wget -qO /tmp/nebula.tgz "https://github.com/slackhq/nebula/releases/download/v${VERSION}/nebula-linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  /tmp/nebula.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/nebula.tgz -C /usr/local/bin nebula nebula-cert; \
+    rm /tmp/nebula.tgz
