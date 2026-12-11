@@ -20,10 +20,16 @@ import (
 // Departments lists every department name a node may run.
 var Departments = []string{"admission", "maternity", "laboratory", "pharmacy", "radiology", "surgery"}
 
-// gatewayName is the sibling name of the node that talks to other hospitals.
-const gatewayName = "gateway"
+// Gateway is the name of the node that talks to other hospitals. It also
+// keeps a copy of every event of its hospital.
+const Gateway = "gateway"
 
-var hospitalName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,31}$`)
+var (
+	hospitalName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,31}$`)
+	// fingerprint is the SHA-256 of a node's public key, as printed by
+	// "hospital keygen".
+	fingerprint = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
 
 // Config describes one node, as in the specs' shared contracts.
 type Config struct {
@@ -103,7 +109,7 @@ func (c *Config) validate() error {
 		seen[d] = true
 	}
 
-	_, hasGateway := c.Siblings[gatewayName]
+	_, hasGateway := c.Siblings[Gateway]
 	if c.Gateway {
 		if c.Network == "" {
 			bad("network: required on the gateway")
@@ -112,19 +118,19 @@ func (c *Config) validate() error {
 			bad("siblings: this node is the gateway, so no sibling can be")
 		}
 	} else {
-		if len(c.Departments) == 0 {
-			bad("departments: at least one is required when the node is not the gateway")
+		if len(c.Departments) != 1 {
+			bad("departments: a node that is not the gateway runs exactly one department")
 		}
 		if c.Network != "" {
 			bad("network: allowed on the gateway only")
 		}
 		if !hasGateway {
-			bad("siblings: a node that is not the gateway must list one named %q", gatewayName)
+			bad("siblings: a node that is not the gateway must list one named %q", Gateway)
 		}
 	}
 
 	for name, s := range c.Siblings {
-		if name != gatewayName && !slices.Contains(Departments, name) {
+		if name != Gateway && !slices.Contains(Departments, name) {
 			bad("siblings: unknown name %q", name)
 		}
 		if slices.Contains(c.Departments, name) {
@@ -133,11 +139,22 @@ func (c *Config) validate() error {
 		if u, err := url.Parse(s.URL); err != nil || u.Scheme != "https" || u.Hostname() == "" {
 			bad("siblings.%s.url: %q must be an https address", name, s.URL)
 		}
-		if strings.TrimSpace(s.Fingerprint) == "" {
+		if s.Fingerprint == "" {
 			bad("siblings.%s.fingerprint: required", name)
+		} else if !fingerprint.MatchString(s.Fingerprint) {
+			bad("siblings.%s.fingerprint: %q must be \"sha256:\" and 64 lowercase hex digits, as printed by \"hospital keygen\"", name, s.Fingerprint)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// Name is the node's name inside its hospital: "gateway" for the gateway,
+// otherwise its one department. Siblings use the same name for it.
+func (c *Config) Name() string {
+	if c.Gateway || len(c.Departments) == 0 {
+		return Gateway
+	}
+	return c.Departments[0]
 }
 
 func validPort(s string) bool {
