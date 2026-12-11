@@ -1,7 +1,7 @@
 # Resilient Hospital: code repository
 
-DevFest Algiers 2026, Challenge 01. One Go program per hospital, talking to other hospitals over a Nebula mesh.
-What to build lives in `Devfest-alger/hospital-specifications`. This repository holds the code.
+DevFest Algiers 2026, Challenge 01. One Go program, run as one node per department (hospital A) or one per hospital (B and C), each with its own SQLite database. Hospitals talk over a Nebula mesh, with one certificate authority per hospital, and agree on the shared patient file with Raft. The demo runs in Podman.
+What to build lives in `Devfest-alger/hospital-specifications`, summarised in [`spec.md`](spec.md). Where they differ, the decisions of #1 win until #25 updates the specifications. This repository holds the code.
 
 ## Workflow: no exceptions
 
