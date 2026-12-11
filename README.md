@@ -111,6 +111,10 @@ see [docs/agreement.md](docs/agreement.md).
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 
+A courier bundle is a set of sealed entries signed by the sending hospital, which
+a device can carry without reading or changing it. On arrival it is checked and
+held for a person: see [docs/courier.md](docs/courier.md).
+
 How much one hospital may ask of another, the size of a message and how a received
 note is shown: see [docs/limits.md](docs/limits.md).
 

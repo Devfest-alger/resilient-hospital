@@ -173,6 +173,14 @@ flowchart TB
   receiver. A hospital that is down is tried again after 1, 2, 4 seconds, up to
   30 s apart. The receiver stores each message once, by sender and ID, and
   names the sender from the key, never from the message (`docs/messages.md`).
+- **Courier bundle (#111):** a bundle of sealed entries signed by the sending
+  hospital, to carry on a device that cannot read or change it. On arrival, in
+  this order: size, signature by a hospital in the signed list, expiry, replay,
+  each entry, then the waiting area, where a person must still accept it. The
+  sender hears one generic "rejected"; the reason goes to the local audit only.
+  Seen bundle IDs are kept in memory, so a restart forgets them until the
+  bundle expires (`docs/courier.md`). Transport and device enrolment are #112
+  and #114.
 - **Limits on what one hospital can ask (#21):** one hospital may make 3600
   requests an hour to another's peer port, counted by the name its key has in
   the signed list. Above that it gets "429 Too Many Requests" with the wait,
