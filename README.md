@@ -46,9 +46,6 @@ make stop-b    # hospital B disappears; A and C go on
 make start-b
 make check     # also stops each lighthouse in turn, and tries the firewall
 make down      # keeps keys and data
-make backup    # stop hospitals, archive SQLite databases to backups/
-make restore   # restore databases from backups/, start hospitals, run check.sh
-make reset     # wipe data, run setup.sh + make up, fresh invented data only
 ```
 
 ```mermaid
