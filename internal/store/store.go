@@ -141,4 +141,21 @@ CREATE TRIGGER received_keep_update BEFORE UPDATE ON received
 CREATE TRIGGER received_keep_delete BEFORE DELETE ON received
 	BEGIN SELECT RAISE(ABORT, 'events are never deleted'); END;
 `,
+	// 2: staff accounts.
+	`
+CREATE TABLE staff (
+	id       TEXT PRIMARY KEY,
+	name     TEXT NOT NULL,
+	hash     TEXT NOT NULL,
+	roles    TEXT NOT NULL,
+	disabled INTEGER NOT NULL
+) STRICT;
+
+-- Sign-in tries since the last right password.
+CREATE TABLE sign_in_tries (
+	id    TEXT PRIMARY KEY,
+	tries INTEGER NOT NULL,
+	last  INTEGER NOT NULL
+) STRICT;
+`,
 }

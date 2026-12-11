@@ -1,0 +1,10 @@
+body { font: 16px system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+label { display: block; margin: .75rem 0; }
+input, select, textarea, button { font: inherit; padding: .4rem; }
+input, select, textarea { display: block; width: 100%; box-sizing: border-box; }
+.banner { background: #fff3c4; color: #222; padding: .5rem; }
+[role=alert] { color: #b00020; min-height: 1.5em; }
+[hidden] { display: none; }
+/* Locked: what was on the screen stays in the page, but nobody can read it. */
+body.locked > :not(dialog) { visibility: hidden; }
+dialog::backdrop { background: #222; }

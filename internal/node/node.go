@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,9 +17,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Devfest-alger/resilient-hospital/internal/audit"
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/feed"
 	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
+	"github.com/Devfest-alger/resilient-hospital/internal/staff"
 	"github.com/Devfest-alger/resilient-hospital/internal/store"
 )
 
@@ -26,11 +29,16 @@ import (
 // Screens use the configured listen address.
 const Port = "8443"
 
+// AuditFile is the audit log's name inside the node's data folder.
+const AuditFile = "audit.db"
+
 // Node is one running node.
 type Node struct {
 	DB     *sql.DB
 	Log    *feed.Log
 	Status *feed.Status
+	Audit  *audit.Log
+	Staff  *staff.Service
 	reader *feed.Reader
 	server *feed.Server
 	tls    *tls.Config
@@ -52,15 +60,21 @@ func Open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Opti
 	if err != nil {
 		return nil, err
 	}
-	n, err := open(ctx, cfg, logger, opt, db)
+	trail, err := audit.Open(filepath.Join(cfg.Data, AuditFile))
 	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	n, err := open(ctx, cfg, logger, opt, db, trail)
+	if err != nil {
+		trail.Close()
 		db.Close()
 		return nil, err
 	}
 	return n, nil
 }
 
-func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Options, db *sql.DB) (*Node, error) {
+func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Options, db *sql.DB, trail *audit.Log) (*Node, error) {
 	log, err := feed.OpenLog(ctx, db, cfg.Hospital, cfg.Name(), nil)
 	if err != nil {
 		return nil, err
@@ -71,10 +85,10 @@ func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Opti
 	}
 	sort.Strings(names)
 
-	n := &Node{DB: db, Log: log, Status: feed.NewStatus(names)}
+	n := &Node{DB: db, Log: log, Status: feed.NewStatus(names), Audit: trail, Staff: staff.New(cfg, db, log, trail, logger)}
 	n.reader = &feed.Reader{
 		DB: db, Log: log, Status: n.Status, Logger: logger,
-		Every: opt.Every, MaxWait: opt.MaxWait,
+		Every: opt.Every, MaxWait: opt.MaxWait, Apply: n.Staff.Apply,
 	}
 	if len(names) == 0 {
 		return n, nil
@@ -117,7 +131,9 @@ func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Opti
 func (n *Node) API() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/departments/status", n.Status.Handler())
-	return mux
+	n.Staff.Routes(mux)
+	// A page on another site, or another port, must not act for who is here.
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 // NodePort returns the handler and TLS settings of the node port, or nil
@@ -132,5 +148,5 @@ func (n *Node) NodePort() (http.Handler, *tls.Config) {
 // Run keeps the node in step with its siblings until ctx ends.
 func (n *Node) Run(ctx context.Context) { n.reader.Run(ctx) }
 
-// Close closes the database.
-func (n *Node) Close() error { return n.DB.Close() }
+// Close closes the databases.
+func (n *Node) Close() error { return errors.Join(n.Audit.Close(), n.DB.Close()) }
