@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import logo from '../../assets/logo/wasl-logo.svg'
 import { formatDay, formatTime } from '../../i18n/dates'
 import { useLanguage } from '../../i18n/i18n'
+import { LanguageSwitch } from '../LanguageSwitch/LanguageSwitch'
 import styles from './TopBar.module.css'
 
 // Figma "Top bar" (49:502, as used in screen 01 at 117:108).
@@ -38,6 +39,7 @@ export function TopBar({ hospital, department, post, person }: Props) {
           {formatTime(now)}
         </time>
         <p className={styles.person}>{person}</p>
+        <LanguageSwitch />
       </div>
     </header>
   )
