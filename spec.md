@@ -181,6 +181,11 @@ flowchart TB
   Seen bundle IDs are kept in memory, so a restart forgets them until the
   bundle expires (`docs/courier.md`). Transport and device enrolment are #112
   and #114.
+- **Network status (#9):** each gateway asks the other hospitals every 10 seconds
+  and keeps the answers in memory. A hospital is reachable when its last check
+  succeeded, not longer ago than 30 s. `hospital peers` and
+  `GET /api/network/status` show it with the messages waiting, for a signed-in
+  account only.
 - **Limits on what one hospital can ask (#21):** one hospital may make 3600
   requests an hour to another's peer port, counted by the name its key has in
   the signed list. Above that it gets "429 Too Many Requests" with the wait,
@@ -349,7 +354,7 @@ Each run reports what was cut, what worked, what waited and the recovery time.
 
 | Target | Value |
 |---|---|
-| Stopped hospital shown as unreachable (#9) | within 30 s |
+| Stopped hospital shown as unreachable (#9) | within 30 s. Built: checked every 10 s, seen within about 15 s in the test |
 | Message visible on the other hospital (#24) | within 5 s |
 | Department feed polling | every 1 s, backing off to 15 s |
 | Entry content | at most 64 KB |

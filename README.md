@@ -107,6 +107,9 @@ podman exec hospitals-a-gateway /hospital peer hello -config /etc/hospital/confi
 
 The hospitals agree on one list of entries over this port:
 see [docs/agreement.md](docs/agreement.md).
+A patient's shared file is built on it, sealed so only the hospitals with
+access read it: see [docs/shared-file.md](docs/shared-file.md). Check it on the
+demo with `./demo/network/check_shared.sh`.
 
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
@@ -114,6 +117,10 @@ once: see [docs/messages.md](docs/messages.md).
 A courier bundle is a set of sealed entries signed by the sending hospital, which
 a device can carry without reading or changing it. On arrival it is checked and
 held for a person: see [docs/courier.md](docs/courier.md).
+
+`hospital peers -config <gateway.yaml>` and `GET /api/network/status` show each
+other hospital as reachable or last seen, with the messages waiting for it. The
+gateway checks every 10 seconds, and the route needs a signed-in account.
 
 How much one hospital may ask of another, the size of a message and how a received
 note is shown: see [docs/limits.md](docs/limits.md).
