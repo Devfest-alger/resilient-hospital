@@ -65,4 +65,5 @@ with the real state.
 
 - No screen yet (#38).
 - Lab values and imaging reports are not carried yet (#33, #35).
-- A request's events go only to the two departments and the gateway.
+- A request's events go only to the two departments and the gateway, except
+  a handover, which goes everywhere because it moves responsibility (#31).

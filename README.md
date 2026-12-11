@@ -134,6 +134,8 @@ Register, search, provisional patients and duplicates: [docs/patients.md](docs/p
 
 Requests between departments, with work lists and "Not received. Call them.": [docs/requests.md](docs/requests.md).
 
+Stays, beds, handover and discharge: [docs/stays.md](docs/stays.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
