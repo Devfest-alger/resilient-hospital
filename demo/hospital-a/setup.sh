@@ -22,6 +22,21 @@ for n in $NODES; do
 		keygen -dir /var/lib/hospital -name "A $n" | tr -d '\r' >"generated/$n.fp"
 done
 
+# The screens listen beyond loopback inside the containers, so they need HTTPS.
+# One certificate serves every demo node. The authority's key is deleted at
+# once: no node needs it. To make new certificates, remove the volume.
+TLS=hospital-a-tls
+HELPER=docker.io/library/golang:1.27.5-alpine # already pulled by the build
+if ! podman volume exists "$TLS"; then
+	names=localhost,127.0.0.1
+	for n in $NODES; do names="$names,a-$n"; done
+	podman volume create "$TLS" >/dev/null
+	podman run --rm -v "$TLS:/var/lib/hospital" "$IMAGE" \
+		https init -hospital A -names "$names" -dir /var/lib/hospital >/dev/null
+	podman run --rm -v "$TLS:/pki" "$HELPER" rm /pki/ca-key.pem
+fi
+podman run --rm -v "$TLS:/pki:ro" "$HELPER" cat /pki/ca.pem >generated/ca.pem
+
 for n in $NODES; do
 	out="generated/$n.yaml"
 	{
@@ -36,6 +51,7 @@ for n in $NODES; do
 			echo "gateway: false"
 		fi
 		echo 'listen: ":8080"'
+		echo "tls: { cert: /etc/hospital/tls/server.pem, key: /etc/hospital/tls/server-key.pem }"
 		echo "data: /var/lib/hospital"
 		echo "siblings:"
 		for s in $NODES; do

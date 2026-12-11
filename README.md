@@ -25,12 +25,12 @@ own SQLite database, and keeps working when the others stop.
 
 ```sh
 cd demo/hospital-a
-./setup.sh              # builds the image, makes each node's key, writes the configurations
+./setup.sh              # builds the image, makes the keys and certificates, writes the configurations
 podman compose up -d
-curl http://127.0.0.1:18082/api/departments/status   # the maternity's banner data
+curl --cacert generated/ca.pem https://127.0.0.1:18082/api/departments/status   # the maternity's banner data
 
 podman compose stop a-gateway a-pharmacy             # maternity keeps working,
-curl http://127.0.0.1:18082/api/departments/status   # and says since when they are unreachable
+curl --cacert generated/ca.pem https://127.0.0.1:18082/api/departments/status   # and says since when they are unreachable
 podman compose start a-gateway a-pharmacy
 ```
 

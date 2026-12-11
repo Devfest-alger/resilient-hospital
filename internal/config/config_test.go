@@ -99,3 +99,19 @@ func TestExample(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTLSSettings(t *testing.T) {
+	base := "hospital: B\ndepartments: [admission]\ngateway: true\nlisten: \"127.0.0.1:8080\"\ndata: ./d\nnetwork: ./n.yaml\n"
+	for name, extra := range map[string]string{
+		"tls without key":          "tls:\n  cert: c.pem\n",
+		"redirect without tls":     "redirect_listen: \"127.0.0.1:8081\"\n",
+		"redirect with a bad port": "tls:\n  cert: c.pem\n  key: k.pem\nredirect_listen: \"127.0.0.1:99999\"\n",
+	} {
+		if _, err := Parse([]byte(base + extra)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if _, err := Parse([]byte(base + "tls:\n  cert: c.pem\n  key: k.pem\nredirect_listen: \"127.0.0.1:8081\"\n")); err != nil {
+		t.Fatal(err)
+	}
+}

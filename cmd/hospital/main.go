@@ -3,6 +3,8 @@
 //	hospital -config <file>      run the node
 //	hospital keygen -dir <dir>   make the node's key and print its fingerprint
 //	hospital directory ...       handle the signed list of hospitals
+//	hospital https init ...      make the certificates for the screens
+//	hospital audit check ...     verify the audit chain
 package main
 
 import (
@@ -22,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
+	"github.com/Devfest-alger/resilient-hospital/internal/lanhttps"
 	"github.com/Devfest-alger/resilient-hospital/internal/node"
 	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
 )
@@ -32,6 +35,8 @@ func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "directory" {
 		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "https" {
+		err = runHTTPS(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
 		err = runAudit(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else {
@@ -65,6 +70,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
+	// Deny by default: plain HTTP is for this machine only.
+	if cfg.TLS == nil && !isLoopback(cfg.Listen) {
+		return fmt.Errorf("listen %q is not a loopback address, so tls is required", cfg.Listen)
+	}
+	var screenTLS *tls.Config
+	if cfg.TLS != nil {
+		if screenTLS, err = lanhttps.TLSConfig(cfg.TLS.Cert, cfg.TLS.Key); err != nil {
+			return fmt.Errorf("tls: %w", err)
+		}
+	}
+
 	n, err := node.Open(ctx, cfg, logger, node.Options{})
 	if err != nil {
 		return err
@@ -75,7 +91,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	servers := []served{{newServer(routes(n.API()), nil), screens}}
+	handler := routes(n.API())
+	if screenTLS != nil {
+		handler = lanhttps.Secure(handler)
+	}
+	servers := []served{{newServer(handler, screenTLS), screens}}
+	if cfg.RedirectListen != "" {
+		ln, err := net.Listen("tcp", cfg.RedirectListen)
+		if err != nil {
+			screens.Close()
+			return err
+		}
+		_, port, _ := net.SplitHostPort(screens.Addr().String())
+		servers = append(servers, served{newServer(lanhttps.Redirect(port), nil), ln})
+	}
 	if handler, tlsConfig := n.NodePort(); handler != nil {
 		host, _, _ := net.SplitHostPort(cfg.Listen)
 		ln, err := net.Listen("tcp", net.JoinHostPort(host, node.Port))
@@ -85,7 +114,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		servers = append(servers, served{newServer(handler, tlsConfig), ln})
 	}
-	logger.Info("started", "hospital", cfg.Hospital, "node", cfg.Name(), "source", n.Log.Source(), "listen", screens.Addr().String())
+	logger.Info("started", "hospital", cfg.Hospital, "node", cfg.Name(), "source", n.Log.Source(), "listen", screens.Addr().String(), "tls", screenTLS != nil)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -99,6 +128,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	cancel()
 	wg.Wait() // the reader stops before the database closes
 	return err
+}
+
+// isLoopback reports whether addr is a host:port on this machine only. An empty
+// host (":8080") listens on every interface, so it is not.
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // nodeKeygen makes the node's TLS key in dir, unless it exists, and prints
