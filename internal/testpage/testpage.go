@@ -13,7 +13,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/network/queue"
@@ -35,8 +37,32 @@ type Server struct {
 	Cut   func(on bool)
 	IsCut func() bool
 	// Side lists the pages /side shows, such as http://127.0.0.1:8081.
-	Side   []string
+	Side []string
+	// Listen is the page's own address. With Side, it gives the only Host
+	// names the page answers to.
+	Listen string
 	Logger *slog.Logger
+}
+
+// hosts are the Host headers the page answers to: its own port and those of
+// Side, on 127.0.0.1 and localhost. Any other name is refused, so a site that
+// points its own name at 127.0.0.1 (DNS rebinding) is not served.
+func (s *Server) hosts() map[string]bool {
+	ok := map[string]bool{}
+	add := func(port string) {
+		if port != "" {
+			ok["127.0.0.1:"+port], ok["localhost:"+port] = true, true
+		}
+	}
+	if _, port, err := net.SplitHostPort(s.Listen); err == nil {
+		add(port)
+	}
+	for _, page := range s.Side {
+		if u, err := url.Parse(page); err == nil {
+			add(u.Port())
+		}
+	}
+	return ok
 }
 
 // State is what the page shows, every 2 seconds.
@@ -75,10 +101,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /side.json", func(w http.ResponseWriter, _ *http.Request) { reply(w, http.StatusOK, s.Side) })
 	if s.Demo {
 		mux.HandleFunc("POST /api/cut", s.cut)
+	} else {
+		// Absent, whatever the method.
+		mux.HandleFunc("GET /api/cut", http.NotFound)
+		mux.HandleFunc("POST /api/cut", http.NotFound)
 	}
+	hosts := s.hosts()
 	frames := strings.Join(append([]string{"'self'"}, s.Side...), " ")
 	protect := http.NewCrossOriginProtection()
 	return protect.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !hosts[strings.ToLower(r.Host)] {
+			http.Error(w, "unknown host name", http.StatusMisdirectedRequest)
+			return
+		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-src "+frames+"; frame-ancestors "+frames+"; base-uri 'none'; form-action 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -136,7 +171,10 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.Send(r.Context(), in.To, []byte(in.Text))
 	if err != nil {
-		reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		if s.Logger != nil {
+			s.Logger.Warn("test page: not sent", "to", in.To, "err", err)
+		}
+		reply(w, http.StatusBadRequest, map[string]string{"error": "not sent: check the hospital and the text"})
 		return
 	}
 	reply(w, http.StatusOK, map[string]string{"id": id})

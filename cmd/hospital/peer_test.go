@@ -67,6 +67,13 @@ func TestGatewayNetworkFile(t *testing.T) {
 		t.Fatalf("with departments: %v", err)
 	}
 
+	// The test page: on 127.0.0.1, or anywhere only as the demo's opt-in.
+	for _, text := range []string{"test_page: 127.0.0.1:8090\n", "test_page: 0.0.0.0:8090\ndemo: true\n"} {
+		if got, err = load(key+text, false); err != nil || got.testPage == "" {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+
 	for name, tt := range map[string]struct {
 		text        string
 		departments bool
@@ -79,6 +86,8 @@ func TestGatewayNetworkFile(t *testing.T) {
 		"departments on every address":   {key + "departments_listen: 0.0.0.0:8443\n", true, "departments_listen"},
 		"departments on no address":      {key + "departments_listen: \":8443\"\n", true, "departments_listen"},
 		"departments on the peers' port": {key + "departments_listen: 10.42.2.1:8443\n", true, "departments_listen"},
+		"test page on every address":     {key + "test_page: 0.0.0.0:8090\n", false, "test_page"},
+		"test page on a network":         {key + "test_page: 10.89.45.250:8090\ndemo: false\n", false, "test_page"},
 	} {
 		if _, err := load(tt.text, tt.departments); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got %v", name, err)

@@ -49,4 +49,7 @@ expect "another site cannot cut a hospital" '[ "$(curl -s -m 5 -o /dev/null -w "
 probe=$(podman run --rm --network hospitals_internet --ip 10.89.44.29 docker.io/library/golang:1.27.5-alpine \
 	sh -c 'nc -z -w 3 10.89.44.12 8090 && echo open || echo closed' 2>/dev/null)
 expect "the page is not open to the other hospitals' network" '[ "$probe" = closed ]'
+dept=$(podman run --rm --network hospitals_hospital-a docker.io/library/golang:1.27.5-alpine \
+	sh -c 'wget -q -O /dev/null -T 3 http://10.89.45.250:8090/api/state 2>&1 | grep -o "421 Misdirected" || echo served' 2>/dev/null)
+expect "from A's departments, a browser's request is refused (421; see docs/test-page.md)" '[ "$dept" = "421 Misdirected" ]'
 exit $failed

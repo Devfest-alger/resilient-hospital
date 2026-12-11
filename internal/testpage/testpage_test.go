@@ -37,7 +37,10 @@ func page(t *testing.T, demo bool) (*httptest.Server, *fake) {
 		},
 		Cut: func(on bool) { f.cut = on }, IsCut: func() bool { return f.cut },
 	}
-	srv := httptest.NewServer(s.Handler())
+	srv := httptest.NewUnstartedServer(nil)
+	s.Listen = srv.Listener.Addr().String()
+	srv.Config.Handler = s.Handler()
+	srv.Start()
 	t.Cleanup(srv.Close)
 	return srv, f
 }
@@ -117,7 +120,7 @@ func TestReceivedTextIsNeverHTML(t *testing.T) {
 // Done when: with demo false, the switch is absent and its address refused.
 func TestTheSwitchOnlyWithDemo(t *testing.T) {
 	srv, f := page(t, false)
-	if code := post(t, srv.URL, "/api/cut", `{"cut":true}`, nil); code == http.StatusOK || f.cut {
+	if code := post(t, srv.URL, "/api/cut", `{"cut":true}`, nil); code != http.StatusNotFound || f.cut {
 		t.Errorf("demo off: %d, cut %v", code, f.cut)
 	}
 	if state(t, srv.URL).Demo {
@@ -141,5 +144,47 @@ func TestAnotherSiteCannotAct(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusUnsupportedMediaType || len(f.sent) != 0 {
 		t.Errorf("a form: %d", res.StatusCode)
+	}
+}
+
+// A site that points its own name at 127.0.0.1 (DNS rebinding) is refused,
+// for reading and for acting; 127.0.0.1 and localhost on the page's ports work.
+func TestOnlyKnownHostNames(t *testing.T) {
+	srv, f := page(t, true)
+	_, port, _ := strings.Cut(strings.TrimPrefix(srv.URL, "http://"), ":")
+	for _, host := range []string{"evil.example", "evil.example:" + port, "10.89.45.250:" + port, "127.0.0.1:9999"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			path := "/api/state"
+			if method == http.MethodPost {
+				path = "/api/cut"
+			}
+			req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(`{"cut":true}`))
+			req.Host = host
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", "http://"+host) // the same origin, after rebinding
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != http.StatusMisdirectedRequest {
+				t.Errorf("%s %s as %s: %d", method, path, host, res.StatusCode)
+			}
+		}
+	}
+	if f.cut {
+		t.Fatal("cut through a rebinding")
+	}
+	for _, host := range []string{"127.0.0.1:" + port, "localhost:" + port, "127.0.0.1:8082", "LOCALHOST:8081"} {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/state", nil)
+		req.Host = host
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("%s: %d", host, res.StatusCode)
+		}
 	}
 }

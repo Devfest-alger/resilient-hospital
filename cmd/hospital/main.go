@@ -204,7 +204,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				logger.Error("no test page", "error", err)
 			} else {
 				logger.Warn("test page open: invented data only", "listen", peers.testPage, "demo", peers.demo)
-				page := newServer(testPage(cfg, n, peers, network, messages), nil)
+				page := newServer(testPage(cfg, n, peers, network, messages, logger), nil)
 				wg.Go(func() { serve(ctx, served{page, ln}) })
 			}
 		}

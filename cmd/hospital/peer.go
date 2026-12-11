@@ -118,6 +118,11 @@ func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
 	me, _ := l.Member(c.Hospital) // peer.New found it
 	g := &gatewayNetwork{peer: p, sealing: sealing, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port), keyFile: f.Key, signing: key,
 		testPage: f.TestPage, side: f.TestPageSide, demo: f.Demo}
+	// The page has no sign-in: on 127.0.0.1 only, unless this is the demo,
+	// whose containers publish it on 127.0.0.1 themselves.
+	if f.TestPage != "" && !isLoopback(f.TestPage) && !f.Demo {
+		return nil, fmt.Errorf("network file %s: test_page: on 127.0.0.1 only, unless demo: true (it has no sign-in), not %q", c.Network, f.TestPage)
+	}
 	if f.NINKey != "" {
 		if g.ninKey, err = base64.StdEncoding.DecodeString(f.NINKey); err != nil || len(g.ninKey) < 32 {
 			return nil, fmt.Errorf("network file %s: nin_key: 32 bytes or more, in base64", c.Network)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
@@ -12,7 +13,7 @@ import (
 )
 
 // testPage is the page to watch and test hospitals talking (#24).
-func testPage(c *config.Config, n *node.Node, g *gatewayNetwork, t *status.Tracker, q *queue.Queue) http.Handler {
+func testPage(c *config.Config, n *node.Node, g *gatewayNetwork, t *status.Tracker, q *queue.Queue, log *slog.Logger) http.Handler {
 	s := &testpage.Server{
 		Hospital: c.Hospital,
 		Peers:    t.Snapshot,
@@ -25,6 +26,8 @@ func testPage(c *config.Config, n *node.Node, g *gatewayNetwork, t *status.Track
 		Cut:      g.peer.Cut,
 		IsCut:    g.peer.IsCut,
 		Side:     g.side,
+		Listen:   g.testPage,
+		Logger:   log,
 	}
 	return s.Handler()
 }
