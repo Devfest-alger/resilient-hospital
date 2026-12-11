@@ -107,6 +107,9 @@ podman exec hospitals-a-gateway /hospital peer hello -config /etc/hospital/confi
 
 The hospitals agree on one list of entries over this port:
 see [docs/agreement.md](docs/agreement.md).
+A patient's shared file is built on it, sealed so only the hospitals with
+access read it: see [docs/shared-file.md](docs/shared-file.md). Check it on the
+demo with `./demo/network/check_shared.sh`.
 
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).

@@ -422,4 +422,12 @@ CREATE TRIGGER inbox_keep_update BEFORE UPDATE ON inbox
 CREATE TRIGGER inbox_keep_delete BEFORE DELETE ON inbox
 	BEGIN SELECT RAISE(ABORT, 'received messages are never deleted'); END;
 `,
+	// 11: which shared file is a patient's (issue #41). Only the link: the
+	// entries stay sealed in the agreement's own database.
+	`
+CREATE TABLE shared_files (
+	patient TEXT PRIMARY KEY,
+	file_id TEXT NOT NULL UNIQUE
+) STRICT;
+`,
 }
