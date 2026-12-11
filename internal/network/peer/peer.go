@@ -57,6 +57,7 @@ type Peer struct {
 
 	routes    map[string]Handler
 	protocols map[string]func(conn net.Conn, caller string)
+	quota     *quota
 }
 
 // Handler answers a request from the hospital called caller.
@@ -78,7 +79,8 @@ func New(name string, key ed25519.PrivateKey, list func() (*directory.List, erro
 		return nil, err
 	}
 	p := &Peer{name: name, cert: cert, list: list, log: log,
-		routes: map[string]Handler{}, protocols: map[string]func(net.Conn, string){}}
+		routes: map[string]Handler{}, protocols: map[string]func(net.Conn, string){},
+		quota: newQuota(RequestsPerHour)}
 	p.Handle("GET /peer/hello", p.hello)
 	return p, nil
 }
@@ -127,6 +129,10 @@ func (p *Peer) identify(state tls.ConnectionState) (string, error) {
 // Handle adds a route to the peer port. Call it before Server.
 func (p *Peer) Handle(pattern string, h Handler) { p.routes[pattern] = h }
 
+// LimitRequests sets how many requests one hospital may make to this peer
+// port in an hour. Call it before Server. The default is RequestsPerHour.
+func (p *Peer) LimitRequests(perHour int) { p.quota = newQuota(perHour) }
+
 // HandleProtocol gives connections that ask for protocol to h, which owns the
 // connection until it returns. Call it before Server.
 func (p *Peer) HandleProtocol(protocol string, h func(conn net.Conn, caller string)) {
@@ -171,7 +177,7 @@ func (p *Peer) Server() *http.Server {
 	mux := http.NewServeMux()
 	for pattern, h := range p.routes {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if caller, ok := p.caller(w, r); ok {
+			if caller, ok := p.caller(w, r); ok && p.allowed(w, caller) {
 				h(w, r, caller)
 			}
 		})
@@ -187,6 +193,22 @@ func (p *Peer) Server() *http.Server {
 		MaxHeaderBytes:    8 << 10,
 		ErrorLog:          slog.NewLogLogger(p.log.Handler(), slog.LevelDebug),
 	}
+}
+
+// allowed counts a request against the hospital's hour. Above the limit it is
+// refused with "429 Too Many Requests", which a sender tries again later.
+func (p *Peer) allowed(w http.ResponseWriter, caller string) bool {
+	v := p.quota.ask(caller)
+	if v.ok {
+		return true
+	}
+	if v.log {
+		p.log.Warn("peer refused", "from", caller, "reason", "too many requests",
+			"limit", p.quota.limit, "refused", v.refused, "wait", v.wait.Round(time.Second))
+	}
+	w.Header().Set("Retry-After", v.retryAfter())
+	http.Error(w, "too many requests", http.StatusTooManyRequests)
+	return false
 }
 
 // caller identifies who sent a request, or refuses it.
