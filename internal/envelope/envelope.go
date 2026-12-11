@@ -1,0 +1,292 @@
+package envelope
+
+import (
+	"bytes"
+	"compress/zlib"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/fxamacker/cbor/v2"
+	"github.com/veraison/go-cose"
+	"golang.org/x/crypto/chacha20poly1305"
+)
+
+const (
+	// MaxContent is the largest content, before compression.
+	MaxContent = 64 << 10
+	// maxEntry leaves room for the header and the locked keys.
+	maxEntry     = MaxContent + 32<<10
+	maxReceivers = 16
+
+	// Each use has its own label, so bytes made for one never work in another.
+	labelSign    = "resilient-hospital/entry/v1/sign"
+	labelKey     = "resilient-hospital/entry/v1/file-key"
+	labelContent = "resilient-hospital/entry/v1/content"
+)
+
+var (
+	ErrMalformed   = errors.New("envelope: malformed entry")
+	ErrSignature   = errors.New("envelope: bad signature")
+	ErrTooLarge    = errors.New("envelope: entry too large")
+	ErrNotReceiver = errors.New("envelope: not locked for this hospital")
+	ErrCannotOpen  = errors.New("envelope: cannot open")
+	ErrExpired     = errors.New("envelope: entry expired")
+)
+
+// FileKey locks the content of one patient file.
+type FileKey [chacha20poly1305.KeySize]byte
+
+// NewFileKey makes the key for a new patient file.
+func NewFileKey() FileKey {
+	var k FileKey
+	rand.Read(k[:]) // never fails: crypto/rand stops the program instead
+	return k
+}
+
+// Directory gives the signing key of an enrolled hospital. It must come from
+// the signed list of hospitals, never from the message itself.
+type Directory interface {
+	SigningKey(hospital string) (ed25519.PublicKey, bool)
+}
+
+// KEM is the key type hospitals use to receive records: X25519.
+func KEM() hpke.KEM { return hpke.DHKEM(ecdh.X25519()) }
+
+type payload struct {
+	Header  cbor.RawMessage   `cbor:"h"` // kept as received: the locks are bound to these bytes
+	Grants  map[string][]byte `cbor:"g"`
+	Content []byte            `cbor:"c"`
+}
+
+var encMode, decMode = modes()
+
+func modes() (cbor.EncMode, cbor.DecMode) {
+	enc, err := cbor.CoreDetEncOptions().EncMode()
+	if err != nil {
+		panic(err)
+	}
+	dec, err := cbor.DecOptions{
+		DupMapKey:         cbor.DupMapKeyEnforcedAPF,
+		IndefLength:       cbor.IndefLengthForbidden,
+		TagsMd:            cbor.TagsForbidden,
+		ExtraReturnErrors: cbor.ExtraDecErrorUnknownField,
+		FieldNameMatching: cbor.FieldNameMatchingCaseSensitive,
+		MaxArrayElements:  maxReplaces,
+		MaxMapPairs:       32,
+		MaxNestedLevels:   4,
+	}.DecMode()
+	if err != nil {
+		panic(err)
+	}
+	return enc, dec
+}
+
+// Seal signs an entry and locks content (CBOR) so only receivers can read it.
+// The author's hospital must be among them to read its own entry later.
+func Seal(h Header, content []byte, key FileKey, receivers map[string]hpke.PublicKey, signer ed25519.PrivateKey) ([]byte, error) {
+	if err := h.validate(); err != nil {
+		return nil, fmt.Errorf("envelope: %w", err)
+	}
+	if len(content) > MaxContent {
+		return nil, ErrTooLarge
+	}
+	if err := cbor.Wellformed(content); err != nil {
+		return nil, errors.New("envelope: content is not CBOR")
+	}
+	if len(receivers) == 0 || len(receivers) > maxReceivers {
+		return nil, fmt.Errorf("envelope: needs 1 to %d receivers", maxReceivers)
+	}
+	if len(signer) != ed25519.PrivateKeySize {
+		return nil, errors.New("envelope: invalid signing key")
+	}
+
+	header, err := encMode.Marshal(h)
+	if err != nil {
+		return nil, err
+	}
+	grants := make(map[string][]byte, len(receivers))
+	for name, pub := range receivers {
+		if !identifier.MatchString(name) || pub == nil || pub.KEM().ID() != KEM().ID() {
+			return nil, fmt.Errorf("envelope: invalid receiver %q", name)
+		}
+		grants[name], err = hpke.Seal(pub, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), bind(labelKey, name, header), key[:])
+		if err != nil {
+			return nil, err
+		}
+	}
+	locked, err := lock(content, key, header)
+	if err != nil {
+		return nil, err
+	}
+	body, err := encMode.Marshal(payload{header, grants, locked})
+	if err != nil {
+		return nil, err
+	}
+	return sign(body, h.Hospital, signer)
+}
+
+func sign(body []byte, hospital string, key ed25519.PrivateKey) ([]byte, error) {
+	s, err := cose.NewSigner(cose.AlgorithmEdDSA, key)
+	if err != nil {
+		return nil, err
+	}
+	m := cose.NewSign1Message()
+	m.Headers.Protected.SetAlgorithm(cose.AlgorithmEdDSA)
+	m.Headers.Protected[cose.HeaderLabelKeyID] = []byte(hospital)
+	m.Payload = body
+	if err := m.Sign(rand.Reader, []byte(labelSign), s); err != nil {
+		return nil, err
+	}
+	raw, err := m.MarshalCBOR()
+	if err == nil && len(raw) > maxEntry {
+		return nil, ErrTooLarge
+	}
+	return raw, err
+}
+
+// Entry is an entry whose signature was checked. Only Verify makes one.
+type Entry struct {
+	header  Header
+	raw     []byte
+	payload payload
+}
+
+// Header returns the readable part.
+func (e *Entry) Header() Header { return e.header }
+
+// Verify checks who signed an entry and that nothing in it changed. It needs
+// no secret and reads no clock, so every hospital gets the same answer.
+func Verify(raw []byte, dir Directory) (*Entry, error) {
+	if len(raw) > maxEntry {
+		return nil, ErrTooLarge
+	}
+	raw = bytes.Clone(raw) // the caller may reuse its buffer
+	m := cose.NewSign1Message()
+	if err := m.UnmarshalCBOR(raw); err != nil {
+		return nil, ErrMalformed
+	}
+	// The unprotected header is not signed, so it must be empty. Any other way
+	// to write the same message is refused too.
+	if again, err := m.MarshalCBOR(); err != nil || len(m.Headers.Unprotected) != 0 || !bytes.Equal(again, raw) {
+		return nil, ErrMalformed
+	}
+	alg, err := m.Headers.Protected.Algorithm()
+	kid, ok := m.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
+	if err != nil || alg != cose.AlgorithmEdDSA || !ok || len(m.Headers.Protected) != 2 {
+		return nil, ErrMalformed
+	}
+
+	pub, ok := dir.SigningKey(string(kid))
+	if !ok || len(pub) != ed25519.PublicKeySize {
+		return nil, ErrSignature
+	}
+	v, err := cose.NewVerifier(cose.AlgorithmEdDSA, pub)
+	if err != nil {
+		return nil, ErrSignature
+	}
+	if err := m.Verify([]byte(labelSign), v); err != nil {
+		return nil, ErrSignature
+	}
+
+	// Signed by kid. Only now decode what it says.
+	e := &Entry{raw: raw}
+	if err := decMode.Unmarshal(m.Payload, &e.payload); err != nil {
+		return nil, ErrMalformed
+	}
+	if err := decMode.Unmarshal(e.payload.Header, &e.header); err != nil {
+		return nil, ErrMalformed
+	}
+	if e.header.Hospital != string(kid) {
+		return nil, ErrSignature // a hospital signs only its own entries
+	}
+	if e.header.validate() != nil || len(e.payload.Grants) == 0 || len(e.payload.Grants) > maxReceivers {
+		return nil, ErrMalformed
+	}
+	return e, nil
+}
+
+// Open reads the content as the hospital called name, which holds key. It
+// also returns the file key, to write the next entry of the same file.
+func (e *Entry) Open(name string, key hpke.PrivateKey, now time.Time) ([]byte, FileKey, error) {
+	if e.header.expired(now) {
+		return nil, FileKey{}, ErrExpired
+	}
+	grant, ok := e.payload.Grants[name]
+	if !ok {
+		return nil, FileKey{}, ErrNotReceiver
+	}
+	if key == nil || key.KEM().ID() != KEM().ID() {
+		return nil, FileKey{}, ErrCannotOpen
+	}
+	k, err := hpke.Open(key, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), bind(labelKey, name, e.payload.Header), grant)
+	if err != nil || len(k) != len(FileKey{}) {
+		return nil, FileKey{}, ErrCannotOpen
+	}
+	fileKey := FileKey(k)
+	content, err := unlock(e.payload.Content, fileKey, e.payload.Header)
+	if err != nil {
+		return nil, FileKey{}, err
+	}
+	return content, fileKey, nil
+}
+
+// bind builds the bytes a lock is tied to. CBOR keeps the parts apart.
+func bind(label, receiver string, header []byte) []byte {
+	b, err := encMode.Marshal([]any{label, receiver, header})
+	if err != nil {
+		panic(err) // two strings and bytes always encode
+	}
+	return b
+}
+
+func lock(content []byte, key FileKey, header []byte) ([]byte, error) {
+	var small bytes.Buffer
+	w := zlib.NewWriter(&small)
+	if _, err := w.Write(content); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	aead, err := chacha20poly1305.NewX(key[:])
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, aead.NonceSize(), aead.NonceSize()+small.Len()+aead.Overhead())
+	rand.Read(nonce)
+	return aead.Seal(nonce, nonce, small.Bytes(), bind(labelContent, "", header)), nil
+}
+
+func unlock(locked []byte, key FileKey, header []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.NewX(key[:])
+	if err != nil || len(locked) < aead.NonceSize() {
+		return nil, ErrCannotOpen
+	}
+	n := aead.NonceSize()
+	small, err := aead.Open(nil, locked[:n], locked[n:], bind(labelContent, "", header))
+	if err != nil {
+		return nil, ErrCannotOpen
+	}
+	r, err := zlib.NewReader(bytes.NewReader(small))
+	if err != nil {
+		return nil, ErrMalformed
+	}
+	// Stop early: a small message can unpack to a huge one.
+	content, err := io.ReadAll(io.LimitReader(r, MaxContent+1))
+	if err != nil {
+		return nil, ErrMalformed
+	}
+	if len(content) > MaxContent {
+		return nil, ErrTooLarge
+	}
+	if cbor.Wellformed(content) != nil {
+		return nil, ErrMalformed
+	}
+	return content, nil
+}
