@@ -26,7 +26,8 @@ const directoryUsage = `usage:
   hospital directory create -draft <draft.yaml> -out <file>
   hospital directory show   -file <file>
   hospital directory sign   -file <file> -key <hospital.key>
-  hospital directory import -data <folder> -file <file> [-fingerprint <hex>]`
+  hospital directory import -data <folder> -file <file> [-fingerprint <hex>]
+  hospital directory nebula-ca -data <folder>`
 
 // storedDirectory is the accepted list inside a node's data folder. Copy it to
 // export it.
@@ -94,6 +95,11 @@ func runDirectory(args []string, out, stderr io.Writer) error {
 			return err
 		}
 		return importList(*data, *file, *fingerprint, out)
+	case "nebula-ca":
+		if err := need(*data); err != nil {
+			return err
+		}
+		return nebulaCAs(*data, out)
 	default:
 		return errors.New(directoryUsage)
 	}
@@ -280,6 +286,21 @@ func importList(data, file, fingerprint string, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// nebulaCAs prints what the node's pki.ca must hold, from the accepted list.
+func nebulaCAs(data string, out io.Writer) error {
+	stored := filepath.Join(data, storedDirectory)
+	raw, err := os.ReadFile(stored)
+	if err != nil {
+		return err
+	}
+	list, err := directory.Load(raw)
+	if err != nil {
+		return fmt.Errorf("stored list %s: %w", stored, err)
+	}
+	_, err = io.WriteString(out, list.NebulaCAs())
+	return err
 }
 
 // writeFile replaces a file in one step: a power cut leaves the old or the new.

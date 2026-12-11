@@ -1,0 +1,61 @@
+# Hospital A: one node per department, plus the gateway. Invented data only.
+# Prepare first with ./setup.sh, which builds the image, makes each node's key
+# and writes the configurations into generated/.
+#
+# Screens and banner data over HTTPS (trust generated/ca.pem), from this
+# computer only:
+#   gateway 18080, admission 18081, maternity 18082, laboratory 18083,
+#   pharmacy 18084, radiology 18085, surgery 18086
+# Nodes talk to each other on port 8443 inside the network, with mutual TLS.
+name: hospital-a
+
+x-node: &node
+  image: localhost/resilient-hospital:dev
+  command: ["-config", "/etc/hospital/config.yaml"]
+  restart: unless-stopped
+  networks: [hospital-a]
+
+services:
+  a-gateway:
+    <<: *node
+    volumes: ["./generated/gateway.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "gateway:/var/lib/hospital"]
+    ports: ["127.0.0.1:18080:8080"]
+  a-admission:
+    <<: *node
+    volumes: ["./generated/admission.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "admission:/var/lib/hospital"]
+    ports: ["127.0.0.1:18081:8080"]
+  a-maternity:
+    <<: *node
+    volumes: ["./generated/maternity.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "maternity:/var/lib/hospital"]
+    ports: ["127.0.0.1:18082:8080"]
+  a-laboratory:
+    <<: *node
+    volumes: ["./generated/laboratory.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "laboratory:/var/lib/hospital"]
+    ports: ["127.0.0.1:18083:8080"]
+  a-pharmacy:
+    <<: *node
+    volumes: ["./generated/pharmacy.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "pharmacy:/var/lib/hospital"]
+    ports: ["127.0.0.1:18084:8080"]
+  a-radiology:
+    <<: *node
+    volumes: ["./generated/radiology.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "radiology:/var/lib/hospital"]
+    ports: ["127.0.0.1:18085:8080"]
+  a-surgery:
+    <<: *node
+    volumes: ["./generated/surgery.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "surgery:/var/lib/hospital"]
+    ports: ["127.0.0.1:18086:8080"]
+
+networks:
+  hospital-a: {}
+
+# Each node's database and key. setup.sh makes the keys in these volumes, so
+# the names are fixed. Deleting a volume destroys that machine.
+volumes:
+  gateway: { name: hospital-a-gateway }
+  admission: { name: hospital-a-admission }
+  maternity: { name: hospital-a-maternity }
+  laboratory: { name: hospital-a-laboratory }
+  pharmacy: { name: hospital-a-pharmacy }
+  radiology: { name: hospital-a-radiology }
+  surgery: { name: hospital-a-surgery }
+  tls: { name: hospital-a-tls }

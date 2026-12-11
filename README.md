@@ -2,7 +2,7 @@
 
 DevFest Algiers 2026, Challenge 01. A hospital system that keeps working when the network fails, and lets hospitals share patient records without a central server.
 
-**Status:** program skeleton. No hospital features yet.
+**Status:** nodes keep their own database and stay in step through numbered feeds. No hospital screens yet.
 
 - What we build: [hospital-specifications](https://github.com/Devfest-alger/hospital-specifications)
 - How we work: [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -18,12 +18,53 @@ make build && make test
 curl http://127.0.0.1:8080/healthz
 ```
 
+### Hospital A: one node per department
+
+Needs Podman with `podman compose`. Each department runs its own node, with its
+own SQLite database, and keeps working when the others stop.
+
+```sh
+cd demo/hospital-a
+./setup.sh              # builds the image, makes the keys and certificates, writes the configurations
+podman compose up -d
+curl --cacert generated/ca.pem https://127.0.0.1:18082/api/departments/status   # the maternity's banner data
+
+podman compose stop a-gateway a-pharmacy             # maternity keeps working,
+curl --cacert generated/ca.pem https://127.0.0.1:18082/api/departments/status   # and says since when they are unreachable
+podman compose start a-gateway a-pharmacy
+```
+
+### How nodes keep in step
+
+- Each node saves its own actions as numbered events in its database, in the
+  same transaction as the change they cause.
+- Its siblings read them with `GET /feed?after=N` on port 8443, every second,
+  and save what is addressed to them. A node that was away asks for what came
+  after the last number it saved, so nothing is lost or repeated.
+- Nodes know each other by pinned keys, with mutual TLS. Make a node's key and
+  print its fingerprint with `hospital keygen -dir <data folder>`, then put the
+  fingerprint in the other nodes' `siblings`.
+- The gateway keeps a copy of every event. A department machine that lost its
+  disk starts again with the same key and recovers its events from the gateway.
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
+
+## Joining the network
+
+```mermaid
+flowchart LR
+    CA["Each hospital's own<br/>Nebula authority"] -->|signs its machines<br/>and its partners| M[Member machine]
+    L["Signed list<br/>2 of 3 founders"] -->|trusted authorities| N["Nebula<br/>may it connect?"]
+    L -->|keys| T["Mutual TLS inside Nebula (#7)<br/>who is it?"]
+    M --> N --> T
+```
+
+How to enrol a hospital or a partner: [docs/enrolment.md](docs/enrolment.md).
 
 ## Milestones
 
 1. **Core 1: hospitals talk over Nebula.** Three hospitals exchange a message and recover from an outage.
 2. **Core 2: secure exchange.** Records are sealed, access is checked, attacks fail.
-3. **Hardening.** Key recovery and rotation, quotas, mutual TLS inside Nebula.
+3. **Hardening.** Key recovery and rotation, quotas.

@@ -292,6 +292,18 @@ func (l *List) Member(name string) (Member, bool) {
 	return Member{}, false
 }
 
+// Hospitals names the listed hospitals, sorted.
+func (l *List) Hospitals() []string {
+	var names []string
+	for _, m := range l.content.Members {
+		if m.Type == "hospital" {
+			names = append(names, m.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // SigningKey gives the key of a listed hospital. Partners sign no shared entry.
 // It makes List an envelope.Directory.
 func (l *List) SigningKey(name string) (ed25519.PublicKey, bool) {
@@ -313,6 +325,19 @@ func (l *List) SealingKey(name string) (hpke.PublicKey, bool) {
 		return nil, false
 	}
 	return k, true
+}
+
+// NebulaCAs is the content of a node's pki.ca: the authority of every listed
+// hospital. A partner is signed by the hospital that sponsors it, so no
+// authority of its own is ever trusted.
+func (l *List) NebulaCAs() string {
+	var b strings.Builder
+	for _, m := range l.content.Members {
+		if m.Type == "hospital" {
+			b.WriteString(strings.TrimSpace(m.NebulaCA) + "\n")
+		}
+	}
+	return b.String()
 }
 
 func (m Member) clone() Member {

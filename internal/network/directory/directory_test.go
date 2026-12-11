@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/hpke"
 	"crypto/sha256"
+	"encoding/pem"
 	"errors"
 	"net/netip"
 	"slices"
@@ -361,4 +362,26 @@ func TestOlderFileFromBeforeAKeyReplacementIsReportedAsOld(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse(t, cur, first.File(), ErrVersion)
+}
+
+// pki.ca decides who may join the network, so it holds the listed hospitals'
+// authorities and nothing else (#4).
+func TestNebulaAuthoritiesAreThoseOfListedHospitals(t *testing.T) {
+	ca := func(label string) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: "NEBULA CERTIFICATE V2", Bytes: []byte(label)}))
+	}
+	c := content(2)
+	for i, name := range []string{"A", "B", "C"} {
+		c.Members[i].NebulaCA = ca(name)
+	}
+	partner := member("labX", "lab", "10.42.1.9", "10.42.1.0/24")
+	partner.NebulaCA = ca("labX")
+	c.Members = append(c.Members, partner)
+	l, err := founding(t).Update(signed(t, c, "A", "B"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := l.NebulaCAs(), ca("A")+ca("B")+ca("C"); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
 }

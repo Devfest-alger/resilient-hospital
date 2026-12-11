@@ -1,0 +1,144 @@
+// Package store opens the node's own SQLite database. Each node has one
+// file and works on it alone: no other machine is needed to read or write.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	_ "modernc.org/sqlite" // pure Go SQLite: no C compiler, one static program
+)
+
+// File is the database's name inside the node's data folder.
+const File = "node.db"
+
+// Settings applied to every connection:
+//   - journal_mode WAL: screens read while the node writes.
+//   - synchronous FULL: a saved transaction survives a power cut.
+//   - busy_timeout: wait for the other writer instead of failing.
+//   - _txlock immediate: a transaction takes the write lock when it starts,
+//     so two writers never deadlock when one upgrades from reading.
+const settings = "?_pragma=journal_mode(WAL)" +
+	"&_pragma=synchronous(FULL)" +
+	"&_pragma=busy_timeout(10000)" +
+	"&_pragma=foreign_keys(1)" +
+	"&_txlock=immediate"
+
+// Open opens the database at path, creating it if needed, and brings its
+// tables up to date.
+func Open(ctx context.Context, path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path+settings)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := setUp(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	return db, nil
+}
+
+func setUp(ctx context.Context, db *sql.DB) error {
+	var mode string
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		return err
+	}
+	if mode != "wal" {
+		return fmt.Errorf("journal mode is %q, want wal", mode)
+	}
+	return migrate(ctx, db)
+}
+
+// migrate runs the migrations the database has not seen yet, all in one
+// transaction. PRAGMA user_version counts the ones already run.
+func migrate(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var done int
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&done); err != nil {
+		return err
+	}
+	if done > len(migrations) {
+		return errors.New("the database was made by a newer version of this program")
+	}
+	for i := done; i < len(migrations); i++ {
+		if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+	}
+	// PRAGMA takes no parameters; the value is a number we control.
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(migrations))); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrations are never edited once merged: add a new one instead.
+var migrations = []string{
+	// 1: events and feeds.
+	`
+CREATE TABLE meta (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+) STRICT;
+
+-- This node's own events, numbered from 1 in each life of the node.
+CREATE TABLE events (
+	seq     INTEGER PRIMARY KEY CHECK (seq > 0),
+	id      TEXT NOT NULL UNIQUE,
+	type    TEXT NOT NULL,
+	at      TEXT NOT NULL,
+	by      TEXT NOT NULL,
+	"to"    TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	data    TEXT NOT NULL
+) STRICT;
+
+-- Events read from the other nodes of the hospital.
+CREATE TABLE received (
+	source      TEXT NOT NULL,
+	seq         INTEGER NOT NULL CHECK (seq > 0),
+	id          TEXT NOT NULL UNIQUE,
+	type        TEXT NOT NULL,
+	at          TEXT NOT NULL,
+	by          TEXT NOT NULL,
+	"to"        TEXT NOT NULL,
+	subject     TEXT NOT NULL,
+	data        TEXT NOT NULL,
+	received_at TEXT NOT NULL,
+	PRIMARY KEY (source, seq)
+) STRICT;
+
+-- How far this node has read each sibling's feed.
+CREATE TABLE cursors (
+	sibling  TEXT PRIMARY KEY,
+	source   TEXT NOT NULL,
+	next     INTEGER NOT NULL CHECK (next >= 0),
+	heard_at TEXT NOT NULL
+) STRICT;
+
+-- How far each sibling has read this node's feed: "Sent" becomes "Received".
+CREATE TABLE acks (
+	reader TEXT NOT NULL,
+	source TEXT NOT NULL,
+	after  INTEGER NOT NULL CHECK (after >= 0),
+	at     TEXT NOT NULL,
+	PRIMARY KEY (reader, source)
+) STRICT;
+
+-- Nothing medical is deleted, and an event is never changed.
+CREATE TRIGGER events_keep_update BEFORE UPDATE ON events
+	BEGIN SELECT RAISE(ABORT, 'events are never changed'); END;
+CREATE TRIGGER events_keep_delete BEFORE DELETE ON events
+	BEGIN SELECT RAISE(ABORT, 'events are never deleted'); END;
+CREATE TRIGGER received_keep_update BEFORE UPDATE ON received
+	BEGIN SELECT RAISE(ABORT, 'events are never changed'); END;
+CREATE TRIGGER received_keep_delete BEFORE DELETE ON received
+	BEGIN SELECT RAISE(ABORT, 'events are never deleted'); END;
+`,
+}

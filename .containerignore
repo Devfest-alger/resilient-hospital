@@ -1,0 +1,11 @@
+.git
+.github
+bin
+data
+demo
+*.db
+*.db-*
+*.key
+*.pem
+.env
+.env.*

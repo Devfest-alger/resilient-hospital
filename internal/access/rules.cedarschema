@@ -1,0 +1,37 @@
+// What the rules may speak about. A rule that misuses it stops the program
+// from starting, instead of being skipped in silence.
+entity Member {
+  type: String,    // from the signed list of members, never from the request
+};
+
+entity File {
+  holder: Member,
+};
+
+type Permission = {
+  issuer: Member,
+  receiver: Member,
+  file: File,
+  issued_at: Long,
+  expires_at: Long,
+};
+
+action read appliesTo {
+  principal: Member,
+  resource: File,
+  context: {
+    now: Long,
+    permission?: Permission,    // present only if its signature is right
+  },
+};
+
+// A short summary in an emergency, without permission.
+action emergency appliesTo {
+  principal: Member,
+  resource: File,
+  context: {
+    doctor: String,    // the doctor's name
+    role: String,      // as the requesting hospital states it
+    reason: String,
+  },
+};
