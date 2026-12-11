@@ -78,6 +78,14 @@ for H in A B C; do
 	hospital directory nebula-ca -data "/w/data-$H" >"generated/$H/trusted.crt"
 done
 
+# A test member that is not a hospital, for check_firewall.sh. A sponsors it.
+if [ ! -f generated/pharmacy/host.crt ]; then
+	rm -rf generated/pharmacy
+	enrol key generated/pharmacy
+	enrol sign generated/authority-A generated/pharmacy/host.pub test-pharmacy 10.42.1.9 pharmacy generated/pharmacy/host.crt
+fi
+cp generated/A/trusted.crt generated/pharmacy/trusted.crt
+
 # A and B are the lighthouses. Everyone knows where they are.
 config() { # hospital, true if lighthouse, other lighthouses
 	{
@@ -91,11 +99,18 @@ config() { # hospital, true if lighthouse, other lighthouses
 		echo 'tun: { dev: nebula1 }'
 		echo 'firewall:'
 		echo '  outbound: [{ port: any, proto: any, host: any }]'
-		echo '  inbound: [{ port: any, proto: icmp, host: any }] # ports open in #6'
+		# Deny by default. Hospitals reach 8443, and may ping. Pharmacies,
+		# laboratories and clinics get their own ports when something listens
+		# on them: until then, nothing. One group per rule: several would mean
+		# "all of them".
+		echo '  inbound:'
+		echo '    - { port: 8443, proto: tcp, group: hospital }'
+		echo '    - { port: any, proto: icmp, group: hospital }'
 	} >"generated/$1/config.yml"
 }
 config A true ''
 config B true ''
 config C false '"10.42.1.1", "10.42.2.1"'
+config pharmacy false '"10.42.1.1", "10.42.2.1"'
 
 echo "Three hospitals are ready."

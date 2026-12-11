@@ -43,7 +43,7 @@ Needs Podman with `podman compose`, `make`, `bash` and `curl`: see
 make up        # builds, makes throwaway keys, starts A, B and C, checks them
 make stop-b    # hospital B disappears; A and C go on
 make start-b
-make check     # also stops each lighthouse in turn
+make check     # also stops each lighthouse in turn, and tries the firewall
 make down      # keeps keys and data
 ```
 
@@ -70,6 +70,16 @@ The three Nebula containers share one pretend internet. Each closes everything
 there except Nebula's UDP port 4242, as a hospital's firewall would
 (`demo/network/perimeter.sh`). If a gateway is restarted on its own, restart its
 Nebula container too, or the rule is missing: `make stop-b start-b` does both.
+
+Over Nebula, deny by default:
+
+| From | May reach |
+|---|---|
+| A hospital | TCP 8443, and ping |
+| A pharmacy, laboratory or clinic | Nothing yet |
+| Anyone else | Nothing: no tunnel |
+
+Nebula drops silently, so a refused member sees a timeout.
 
 ### How nodes keep in step
 
