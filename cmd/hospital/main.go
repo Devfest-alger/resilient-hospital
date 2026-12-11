@@ -24,6 +24,8 @@ func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "directory" {
 		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
+		err = runAudit(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else {
 		err = run(ctx, os.Args[1:], os.Stderr)
 	}
