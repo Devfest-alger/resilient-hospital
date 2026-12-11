@@ -1,0 +1,136 @@
+// Package node puts one hospital node together: its own database and feed,
+// the node port its siblings read, and the reader that keeps it in step
+// with them. Nothing here waits for another machine.
+package node
+
+import (
+	"context"
+	"crypto/tls"
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Devfest-alger/resilient-hospital/internal/config"
+	"github.com/Devfest-alger/resilient-hospital/internal/feed"
+	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
+	"github.com/Devfest-alger/resilient-hospital/internal/store"
+)
+
+// Port is where nodes of one hospital talk to each other, with mutual TLS.
+// Screens use the configured listen address.
+const Port = "8443"
+
+// Node is one running node.
+type Node struct {
+	DB     *sql.DB
+	Log    *feed.Log
+	Status *feed.Status
+	reader *feed.Reader
+	server *feed.Server
+	tls    *tls.Config
+}
+
+// Options change how a node runs, for tests.
+type Options struct {
+	Every, MaxWait time.Duration
+	PageSize       int
+}
+
+// Open opens the node's database and identity. A node without siblings
+// (hospitals B and C) needs no key and opens no node port.
+func Open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Options) (*Node, error) {
+	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
+		return nil, fmt.Errorf("data folder: %w", err)
+	}
+	db, err := store.Open(ctx, filepath.Join(cfg.Data, store.File))
+	if err != nil {
+		return nil, err
+	}
+	n, err := open(ctx, cfg, logger, opt, db)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return n, nil
+}
+
+func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Options, db *sql.DB) (*Node, error) {
+	log, err := feed.OpenLog(ctx, db, cfg.Hospital, cfg.Name(), nil)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(cfg.Siblings))
+	for name := range cfg.Siblings {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	n := &Node{DB: db, Log: log, Status: feed.NewStatus(names)}
+	n.reader = &feed.Reader{
+		DB: db, Log: log, Status: n.Status, Logger: logger,
+		Every: opt.Every, MaxWait: opt.MaxWait,
+	}
+	if len(names) == 0 {
+		return n, nil
+	}
+
+	cert, err := nodetls.Load(cfg.Data)
+	if err != nil {
+		return nil, err
+	}
+	pins := map[string]string{}
+	for _, name := range names {
+		s := cfg.Siblings[name]
+		if other, ok := pins[s.Fingerprint]; ok {
+			return nil, fmt.Errorf("siblings %s and %s have the same fingerprint", other, name)
+		}
+		pins[s.Fingerprint] = name
+		n.reader.Siblings = append(n.reader.Siblings, feed.Sibling{
+			Name: name,
+			URL:  strings.TrimRight(s.URL, "/"),
+			Client: &http.Client{
+				Timeout: 10 * time.Second,
+				Transport: &http.Transport{
+					TLSClientConfig:     nodetls.ClientConfig(cert, s.Fingerprint),
+					TLSHandshakeTimeout: 5 * time.Second,
+					MaxIdleConnsPerHost: 2,
+					IdleConnTimeout:     time.Minute,
+				},
+			},
+		})
+	}
+	if _, ok := pins[nodetls.Fingerprint(cert.Leaf)]; ok {
+		return nil, fmt.Errorf("a sibling has this node's own fingerprint")
+	}
+	n.server = &feed.Server{Log: log, Names: pins, Copies: cfg.Gateway, PageSize: opt.PageSize, Logger: logger}
+	n.tls = nodetls.ServerConfig(cert, pins)
+	return n, nil
+}
+
+// API returns the screens' routes this node serves.
+func (n *Node) API() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/departments/status", n.Status.Handler())
+	return mux
+}
+
+// NodePort returns the handler and TLS settings of the node port, or nil
+// when the node has no siblings.
+func (n *Node) NodePort() (http.Handler, *tls.Config) {
+	if n.server == nil {
+		return nil, nil
+	}
+	return n.server.Handler(), n.tls
+}
+
+// Run keeps the node in step with its siblings until ctx ends.
+func (n *Node) Run(ctx context.Context) { n.reader.Run(ctx) }
+
+// Close closes the database.
+func (n *Node) Close() error { return n.DB.Close() }
