@@ -1,0 +1,46 @@
+#!/bin/sh
+# Prepares hospital A for Podman Compose: builds the image, makes each node's
+# key inside its own volume, and writes every node's configuration with the
+# others' fingerprints. Safe to run again: existing keys are kept.
+#
+#   ./setup.sh && podman compose up -d
+set -eu
+cd "$(dirname "$0")"
+
+IMAGE=localhost/resilient-hospital:dev
+NODES="gateway admission maternity laboratory pharmacy radiology surgery"
+
+podman build -t "$IMAGE" -f ../../Containerfile ../..
+mkdir -p generated
+
+for n in $NODES; do
+	podman volume exists "hospital-a-$n" || podman volume create "hospital-a-$n" >/dev/null
+	# keygen prints only the fingerprint on stdout. The key stays in the volume.
+	podman run --rm -v "hospital-a-$n:/var/lib/hospital" "$IMAGE" \
+		keygen -dir /var/lib/hospital -name "A $n" | tr -d '\r' >"generated/$n.fp"
+done
+
+for n in $NODES; do
+	out="generated/$n.yaml"
+	{
+		echo "# Written by setup.sh. Invented data only."
+		echo "hospital: A"
+		if [ "$n" = gateway ]; then
+			echo "departments: []"
+			echo "gateway: true"
+			echo "network: /etc/hospital/network.yaml    # Nebula: not read yet"
+		else
+			echo "departments: [$n]"
+			echo "gateway: false"
+		fi
+		echo 'listen: ":8080"'
+		echo "data: /var/lib/hospital"
+		echo "siblings:"
+		for s in $NODES; do
+			[ "$s" = "$n" ] && continue
+			echo "  $s: { url: \"https://a-$s:8443\", fingerprint: \"$(cat "generated/$s.fp")\" }"
+		done
+	} >"$out"
+done
+
+echo "Hospital A is ready. Start it with: podman compose up -d"
