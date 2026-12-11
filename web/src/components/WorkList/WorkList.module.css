@@ -103,3 +103,18 @@
   padding: var(--space-6) var(--space-3);
   color: var(--color-text-muted);
 }
+
+/* Inbox rows (Figma 133:1125): no header, cells centred, 20 px apart. */
+.inbox {
+  composes: table;
+}
+
+.inbox .row {
+  align-items: center;
+  column-gap: 20px;
+  padding-inline: var(--space-4);
+}
+
+.inbox .sub {
+  color: var(--color-text-secondary);
+}
