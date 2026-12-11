@@ -16,7 +16,7 @@ const maxReplaces = 64
 var entryTypes = map[string]bool{
 	"summary": true, "lab": true, "imaging": true, "care_event": true,
 	"transfer": true, "remark": true, "access_request": true,
-	"access_grant": true, "file_link": true, "file_unlink": true,
+	"access_grant": true, "access_revoke": true, "file_link": true, "file_unlink": true,
 	"audit_checkpoint": true,
 }
 

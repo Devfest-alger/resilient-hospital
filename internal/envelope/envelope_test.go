@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,6 @@ var (
 	now  = time.Unix(1_800_000_000, 0)
 	// {"note": "invented"}
 	content = []byte("\xa1\x64note\x68invented")
-	fileKey = FileKey(sha256.Sum256([]byte("test file key")))
 )
 
 type directory struct{}
@@ -70,7 +70,7 @@ func pubs(names ...string) map[string]hpke.PublicKey {
 // seal makes an entry from B that A and B can read.
 func seal(t *testing.T, h Header) []byte {
 	t.Helper()
-	raw, err := Seal(h, content, fileKey, pubs("A", "B"), hosp["B"].sign)
+	raw, err := Seal(h, content, pubs("A", "B"), hosp["B"].sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,16 +92,16 @@ func TestReceiversCanOpen(t *testing.T) {
 		t.Fatalf("header = %+v", e.Header())
 	}
 	for _, name := range []string{"A", "B"} {
-		got, key, err := e.Open(name, hosp[name].seal, now)
-		if err != nil || !bytes.Equal(got, content) || key != fileKey {
+		got, _, err := e.Open(name, hosp[name].seal, now)
+		if err != nil || !bytes.Equal(got, content) {
 			t.Errorf("%s: content %q, error %v", name, got, err)
 		}
 	}
 }
 
 func TestContentIsHidden(t *testing.T) {
-	if raw := seal(t, header()); bytes.Contains(raw, []byte("invented")) || bytes.Contains(raw, fileKey[:]) {
-		t.Fatal("the entry shows its content or key")
+	if raw := seal(t, header()); bytes.Contains(raw, []byte("invented")) {
+		t.Fatal("the entry shows its content")
 	}
 }
 
@@ -217,9 +217,13 @@ func TestHeaderIsBoundToTheLocks(t *testing.T) {
 			}
 		})
 	}
-	// The content lock alone: same file key, freshly granted under a new header.
+	// The content lock alone: the right key, under another header.
 	e := verify(t, raw)
-	if _, err := unlock(e.payload.Content, fileKey, []byte("other header")); !errors.Is(err, ErrCannotOpen) {
+	_, key, err := e.Open("A", hosp["A"].seal, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unlock(e.payload.Content, key, []byte("other header")); !errors.Is(err, ErrCannotOpen) {
 		t.Fatal("content opened under another header")
 	}
 }
@@ -269,7 +273,7 @@ func TestUnsignedHeaderIsRefused(t *testing.T) {
 func TestUnknownHospital(t *testing.T) {
 	h := header()
 	h.Hospital = "Z"
-	raw, err := Seal(h, content, fileKey, pubs("A"), testHospital("Z").sign)
+	raw, err := Seal(h, content, pubs("A"), testHospital("Z").sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +310,7 @@ func TestRepeatedID(t *testing.T) {
 	// A uses B's ID: that must not block B, nor be blocked by it.
 	h := header()
 	h.Hospital = "A"
-	fromA, err := Seal(h, content, fileKey, pubs("B"), hosp["A"].sign)
+	fromA, err := Seal(h, content, pubs("B"), hosp["A"].sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,18 +324,18 @@ func TestSizeLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Seal(header(), huge, fileKey, pubs("A"), hosp["B"].sign); !errors.Is(err, ErrTooLarge) {
+	if _, err := Seal(header(), huge, pubs("A"), hosp["B"].sign); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("seal: %v", err)
 	}
 	if _, err := Verify(make([]byte, maxEntry+1), directory{}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("verify: %v", err)
 	}
 	// A hostile sender locks a small message that unpacks to a large one.
-	bomb, err := lock(huge, fileKey, nil)
+	bomb, err := lock(huge, EntryKey{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := unlock(bomb, fileKey, nil); !errors.Is(err, ErrTooLarge) {
+	if _, err := unlock(bomb, EntryKey{}, nil); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("open: %v", err)
 	}
 }
@@ -341,14 +345,133 @@ func TestSealRefusesBadInput(t *testing.T) {
 	bad := header()
 	bad.EntryID = ""
 	for name, err := range map[string]error{
-		"header":       second(Seal(bad, content, fileKey, pubs("A"), good)),
-		"content":      second(Seal(header(), []byte{0xff}, fileKey, pubs("A"), good)),
-		"no receiver":  second(Seal(header(), content, fileKey, nil, good)),
-		"nil receiver": second(Seal(header(), content, fileKey, map[string]hpke.PublicKey{"A": nil}, good)),
-		"no signer":    second(Seal(header(), content, fileKey, pubs("A"), nil)),
+		"header":       second(Seal(bad, content, pubs("A"), good)),
+		"content":      second(Seal(header(), []byte{0xff}, pubs("A"), good)),
+		"no receiver":  second(Seal(header(), content, nil, good)),
+		"nil receiver": second(Seal(header(), content, map[string]hpke.PublicKey{"A": nil}, good)),
+		"no signer":    second(Seal(header(), content, pubs("A"), nil)),
 	} {
 		if err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func sealFor(t *testing.T, id string, receivers ...string) *Entry {
+	t.Helper()
+	h := header()
+	h.EntryID = id
+	raw, err := Seal(h, content, pubs(receivers...), hosp["B"].sign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return verify(t, raw)
+}
+
+// A loses access after entry-1. Nothing it kept opens entry-2.
+func TestRemovedHospital(t *testing.T) {
+	before, after := sealFor(t, "entry-1", "A", "B"), sealFor(t, "entry-2", "B")
+	_, kept, err := before.Open("A", hosp["A"].seal, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := after.Receivers(); !slices.Equal(got, []string{"B"}) {
+		t.Fatalf("receivers = %v", got)
+	}
+	if _, _, err := after.Open("A", hosp["A"].seal, now); !errors.Is(err, ErrNotReceiver) {
+		t.Errorf("as itself: %v", err)
+	}
+	if _, _, err := after.Open("B", hosp["A"].seal, now); !errors.Is(err, ErrCannotOpen) {
+		t.Errorf("as B: %v", err)
+	}
+	if _, err := after.OpenWithKey(kept, now); !errors.Is(err, ErrCannotOpen) {
+		t.Errorf("with the key it kept: %v", err)
+	}
+	if _, _, err := after.Open("B", hosp["B"].seal, now); err != nil {
+		t.Errorf("B lost access too: %v", err)
+	}
+}
+
+// The same entry sealed twice still gets two keys.
+func TestEveryEntryHasItsOwnKey(t *testing.T) {
+	_, one, err1 := sealFor(t, "entry-1", "A").Open("A", hosp["A"].seal, now)
+	_, two, err2 := sealFor(t, "entry-1", "A").Open("A", hosp["A"].seal, now)
+	if err1 != nil || err2 != nil || one == two || one == (EntryKey{}) {
+		t.Fatalf("errors %v %v, same key: %v", err1, err2, one == two)
+	}
+}
+
+// D is given access later: an access_grant carries the older keys.
+func TestOlderEntriesThroughAGrant(t *testing.T) {
+	old, other := sealFor(t, "entry-1", "A", "B"), sealFor(t, "entry-2", "A", "B")
+	_, key, err := old.Open("B", hosp["B"].seal, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := cbor.Marshal(map[string][]byte{"entry-1": key[:]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := header()
+	h.EntryID, h.Type = "entry-3", "access_grant"
+	raw, err := Seal(h, keys, pubs("D"), hosp["B"].sign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, _, err := verify(t, raw).Open("D", hosp["D"].seal, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string][]byte
+	if err := cbor.Unmarshal(opened, &got); err != nil {
+		t.Fatal(err)
+	}
+	granted := EntryKey(got["entry-1"])
+	if c, err := old.OpenWithKey(granted, now); err != nil || !bytes.Equal(c, content) {
+		t.Errorf("granted entry: %q %v", c, err)
+	}
+	if _, err := other.OpenWithKey(granted, now); !errors.Is(err, ErrCannotOpen) {
+		t.Errorf("entry not granted: %v", err)
+	}
+}
+
+func TestExpiryWithKey(t *testing.T) {
+	h := header()
+	h.ExpiresAt = now.Unix() + 60
+	e := verify(t, seal(t, h))
+	_, key, err := e.Open("A", hosp["A"].seal, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.OpenWithKey(key, now.Add(time.Minute)); !errors.Is(err, ErrExpired) {
+		t.Fatal(err)
+	}
+}
+
+func TestCopyOf(t *testing.T) {
+	original := sealFor(t, "entry-1", "A", "B")
+	from := func(hospital, file string) *Entry {
+		h := header()
+		h.Hospital, h.FileID, h.EntryID = hospital, file, "entry-9"
+		raw, err := Seal(h, content, pubs("A"), hosp[hospital].sign)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verify(t, raw)
+	}
+	other := []byte("\xa1\x64note\x65other")
+	for name, tt := range map[string]struct {
+		e       *Entry
+		content []byte
+		want    bool
+	}{
+		"A copies B":        {from("A", "file-1"), content, true},
+		"different content": {from("A", "file-1"), other, false},
+		"B repeats itself":  {from("B", "file-1"), content, false},
+		"another file":      {from("A", "file-2"), content, false},
+	} {
+		if got := tt.e.CopyOf(tt.content, original, content); got != tt.want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }
@@ -377,8 +500,8 @@ func TestVector(t *testing.T) {
 	if e.Header().EntryID != "entry-1" {
 		t.Errorf("header = %+v", e.Header())
 	}
-	got, key, err := e.Open("A", hosp["A"].seal, now)
-	if err != nil || !bytes.Equal(got, content) || key != fileKey {
+	got, _, err := e.Open("A", hosp["A"].seal, now)
+	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("content %q, error %v", got, err)
 	}
 }

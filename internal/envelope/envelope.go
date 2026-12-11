@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
@@ -26,7 +28,7 @@ const (
 
 	// Each use has its own label, so bytes made for one never work in another.
 	labelSign    = "resilient-hospital/entry/v1/sign"
-	labelKey     = "resilient-hospital/entry/v1/file-key"
+	labelKey     = "resilient-hospital/entry/v1/entry-key"
 	labelContent = "resilient-hospital/entry/v1/content"
 )
 
@@ -39,12 +41,11 @@ var (
 	ErrExpired     = errors.New("envelope: entry expired")
 )
 
-// FileKey locks the content of one patient file.
-type FileKey [chacha20poly1305.KeySize]byte
+// EntryKey locks the content of one entry. It is new for each entry.
+type EntryKey [chacha20poly1305.KeySize]byte
 
-// NewFileKey makes the key for a new patient file.
-func NewFileKey() FileKey {
-	var k FileKey
+func newEntryKey() EntryKey {
+	var k EntryKey
 	rand.Read(k[:]) // never fails: crypto/rand stops the program instead
 	return k
 }
@@ -89,7 +90,7 @@ func modes() (cbor.EncMode, cbor.DecMode) {
 
 // Seal signs an entry and locks content (CBOR) so only receivers can read it.
 // The author's hospital must be among them to read its own entry later.
-func Seal(h Header, content []byte, key FileKey, receivers map[string]hpke.PublicKey, signer ed25519.PrivateKey) ([]byte, error) {
+func Seal(h Header, content []byte, receivers map[string]hpke.PublicKey, signer ed25519.PrivateKey) ([]byte, error) {
 	if err := h.validate(); err != nil {
 		return nil, fmt.Errorf("envelope: %w", err)
 	}
@@ -106,6 +107,7 @@ func Seal(h Header, content []byte, key FileKey, receivers map[string]hpke.Publi
 		return nil, errors.New("envelope: invalid signing key")
 	}
 
+	key := newEntryKey()
 	header, err := encMode.Marshal(h)
 	if err != nil {
 		return nil, err
@@ -160,6 +162,9 @@ type Entry struct {
 // Header returns the readable part.
 func (e *Entry) Header() Header { return e.header }
 
+// Receivers returns the hospitals the entry is locked for, sorted.
+func (e *Entry) Receivers() []string { return slices.Sorted(maps.Keys(e.payload.Grants)) }
+
 // Verify checks who signed an entry and that nothing in it changed. It needs
 // no secret and reads no clock, so every hospital gets the same answer.
 func Verify(raw []byte, dir Directory) (*Entry, error) {
@@ -212,28 +217,47 @@ func Verify(raw []byte, dir Directory) (*Entry, error) {
 }
 
 // Open reads the content as the hospital called name, which holds key. It
-// also returns the file key, to write the next entry of the same file.
-func (e *Entry) Open(name string, key hpke.PrivateKey, now time.Time) ([]byte, FileKey, error) {
+// also returns the entry's key, which lets a hospital given access later read
+// it with OpenWithKey.
+func (e *Entry) Open(name string, key hpke.PrivateKey, now time.Time) ([]byte, EntryKey, error) {
 	if e.header.expired(now) {
-		return nil, FileKey{}, ErrExpired
+		return nil, EntryKey{}, ErrExpired
 	}
 	grant, ok := e.payload.Grants[name]
 	if !ok {
-		return nil, FileKey{}, ErrNotReceiver
+		return nil, EntryKey{}, ErrNotReceiver
 	}
 	if key == nil || key.KEM().ID() != KEM().ID() {
-		return nil, FileKey{}, ErrCannotOpen
+		return nil, EntryKey{}, ErrCannotOpen
 	}
 	k, err := hpke.Open(key, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), bind(labelKey, name, e.payload.Header), grant)
-	if err != nil || len(k) != len(FileKey{}) {
-		return nil, FileKey{}, ErrCannotOpen
+	if err != nil || len(k) != len(EntryKey{}) {
+		return nil, EntryKey{}, ErrCannotOpen
 	}
-	fileKey := FileKey(k)
-	content, err := unlock(e.payload.Content, fileKey, e.payload.Header)
+	entryKey := EntryKey(k)
+	content, err := e.OpenWithKey(entryKey, now)
 	if err != nil {
-		return nil, FileKey{}, err
+		return nil, EntryKey{}, err
 	}
-	return content, fileKey, nil
+	return content, entryKey, nil
+}
+
+// OpenWithKey reads an entry written before this hospital was given access.
+// Its key comes from inside an access_grant entry.
+func (e *Entry) OpenWithKey(key EntryKey, now time.Time) ([]byte, error) {
+	if e.header.expired(now) {
+		return nil, ErrExpired
+	}
+	return unlock(e.payload.Content, key, e.payload.Header)
+}
+
+// CopyOf reports whether e, already opened, repeats the exact content that
+// another hospital wrote earlier in the same file. A reworded copy is not
+// found. The caller knows which came first, from the agreed order.
+func (e *Entry) CopyOf(content []byte, earlier *Entry, earlierContent []byte) bool {
+	return e.header.FileID == earlier.header.FileID &&
+		e.header.Hospital != earlier.header.Hospital &&
+		bytes.Equal(content, earlierContent)
 }
 
 // bind builds the bytes a lock is tied to. CBOR keeps the parts apart.
@@ -245,7 +269,7 @@ func bind(label, receiver string, header []byte) []byte {
 	return b
 }
 
-func lock(content []byte, key FileKey, header []byte) ([]byte, error) {
+func lock(content []byte, key EntryKey, header []byte) ([]byte, error) {
 	var small bytes.Buffer
 	w := zlib.NewWriter(&small)
 	if _, err := w.Write(content); err != nil {
@@ -263,7 +287,7 @@ func lock(content []byte, key FileKey, header []byte) ([]byte, error) {
 	return aead.Seal(nonce, nonce, small.Bytes(), bind(labelContent, "", header)), nil
 }
 
-func unlock(locked []byte, key FileKey, header []byte) ([]byte, error) {
+func unlock(locked []byte, key EntryKey, header []byte) ([]byte, error) {
 	aead, err := chacha20poly1305.NewX(key[:])
 	if err != nil || len(locked) < aead.NonceSize() {
 		return nil, ErrCannotOpen
