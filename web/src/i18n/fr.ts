@@ -42,6 +42,83 @@ export const fr = {
 
   'mock.tag': 'Données simulées',
 
+  'status.requested': 'Demandée',
+  'status.received': 'Reçue',
+  'status.not_received': 'Non reçue · appelez',
+  'status.accepted': 'Acceptée',
+  'status.in_progress': 'En cours',
+  'status.done': 'Terminée',
+  'status.declined': 'Refusée',
+  'status.cancelled': 'Annulée',
+  'status.cancel_asked': 'annulation demandée',
+
+  'step.lab.collected': 'prélevé',
+  'step.lab.received': 'reçu au labo',
+  'step.lab.entered': 'saisi',
+  'step.lab.released': 'libéré',
+  'step.medicine.prepared': 'préparé',
+  'step.medicine.dispensed': 'délivré',
+  'step.imaging.scheduled': 'programmé',
+  'step.imaging.arrived': 'arrivé',
+  'step.imaging.performed': 'réalisé',
+  'step.imaging.released': 'compte rendu libéré',
+  'step.surgery.scheduled': 'programmée',
+  'step.surgery.ready': 'prête',
+  'step.surgery.started': 'commencée',
+  'step.surgery.finished': 'terminée',
+  'step.dispensed_of': '{dispensed} sur {quantity}',
+
+  'kind.lab': 'Analyse',
+  'kind.medicine': 'Médicament',
+  'kind.imaging': 'Imagerie',
+  'kind.surgery': 'Opération',
+  'kind.handover': 'Relève',
+
+  'priority.urgent': 'Urgent',
+  'priority.normal': 'Normal',
+
+  'urgency.normal': 'Normal',
+  'urgency.urgent': 'Urgent',
+  'urgency.very_urgent': 'Très urgent',
+
+  'allergy.unknown': 'Allergies non connues',
+  'allergy.none': 'Aucune allergie',
+  'allergy.known': 'Allergies : {items}',
+  'allergy.recorded': 'notées par {by} à {time}',
+
+  'bed.free': 'Libre',
+  'bed.used': 'Occupé',
+  'bed.to_clean': 'À nettoyer',
+  'bed.closed': 'Fermé',
+
+  'room.free': 'Libre',
+  'room.reserved': 'Réservée',
+  'room.in_use': 'En cours',
+  'room.to_clean': 'À nettoyer',
+
+  'stock.available': 'Disponible',
+  'stock.expired': 'Périmé',
+
+  'patient.unconfirmed': 'Identité non confirmée',
+  'patient.duplicate': 'Doublon possible',
+
+  'sex.F': 'Femme',
+  'sex.M': 'Homme',
+  'sex.U': 'Inconnu',
+
+  'heard.now': "À l'instant",
+  'heard.never': 'Jamais entendu',
+
+  'readiness.identity_checked': 'Identité vérifiée',
+  'readiness.consent': 'Consentement signé',
+  'readiness.allergies_read': 'Allergies lues',
+  'readiness.blood_available': 'Sang disponible',
+  'readiness.team_present': 'Équipe présente',
+  'readiness.room_ready': 'Salle prête',
+
+  'decision.keep': 'Garder',
+  'decision.cancel': 'Annuler',
+
   'department.admission': 'Admission',
   'department.maternity': 'Maternité',
   'department.laboratory': 'Laboratoire',

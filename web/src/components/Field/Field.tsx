@@ -1,5 +1,5 @@
 import type { InputHTMLAttributes } from 'react'
-import declined from '../../assets/icons/declined.svg'
+import declined from '../../assets/glyphs/declined.svg'
 import styles from './Field.module.css'
 
 // Figma "Field" (47:593): overline label, 40 px box, 2 px ink border when focused,

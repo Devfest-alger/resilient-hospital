@@ -45,6 +45,83 @@ export const ar: Record<TextKey, string> = {
 
   'mock.tag': 'بيانات تجريبية',
 
+  'status.requested': 'مطلوب',
+  'status.received': 'وصل',
+  'status.not_received': 'لم يصل · اتصل',
+  'status.accepted': 'مقبول',
+  'status.in_progress': 'قيد الإنجاز',
+  'status.done': 'منجز',
+  'status.declined': 'مرفوض',
+  'status.cancelled': 'ملغى',
+  'status.cancel_asked': 'طُلب الإلغاء',
+
+  'step.lab.collected': 'أُخذت العيّنة',
+  'step.lab.received': 'وصلت إلى المخبر',
+  'step.lab.entered': 'أُدخلت النتيجة',
+  'step.lab.released': 'صدرت النتيجة',
+  'step.medicine.prepared': 'جُهّز',
+  'step.medicine.dispensed': 'سُلّم',
+  'step.imaging.scheduled': 'مُبرمج',
+  'step.imaging.arrived': 'وصل المريض',
+  'step.imaging.performed': 'أُنجز',
+  'step.imaging.released': 'صدر التقرير',
+  'step.surgery.scheduled': 'مُبرمجة',
+  'step.surgery.ready': 'جاهزة',
+  'step.surgery.started': 'بدأت',
+  'step.surgery.finished': 'انتهت',
+  'step.dispensed_of': '{dispensed} من {quantity}',
+
+  'kind.lab': 'تحليل',
+  'kind.medicine': 'دواء',
+  'kind.imaging': 'تصوير',
+  'kind.surgery': 'عملية',
+  'kind.handover': 'تسليم المناوبة',
+
+  'priority.urgent': 'عاجل',
+  'priority.normal': 'عادي',
+
+  'urgency.normal': 'عادي',
+  'urgency.urgent': 'عاجل',
+  'urgency.very_urgent': 'عاجل جدًا',
+
+  'allergy.unknown': 'الحساسية غير معروفة',
+  'allergy.none': 'لا حساسية',
+  'allergy.known': 'الحساسية: {items}',
+  'allergy.recorded': 'سجّلها {by} على الساعة {time}',
+
+  'bed.free': 'شاغر',
+  'bed.used': 'مشغول',
+  'bed.to_clean': 'للتنظيف',
+  'bed.closed': 'مغلق',
+
+  'room.free': 'شاغرة',
+  'room.reserved': 'محجوزة',
+  'room.in_use': 'قيد الاستعمال',
+  'room.to_clean': 'للتنظيف',
+
+  'stock.available': 'متوفر',
+  'stock.expired': 'منتهي الصلاحية',
+
+  'patient.unconfirmed': 'الهوية غير مؤكدة',
+  'patient.duplicate': 'ملف مكرر محتمل',
+
+  'sex.F': 'أنثى',
+  'sex.M': 'ذكر',
+  'sex.U': 'غير معروف',
+
+  'heard.now': 'الآن',
+  'heard.never': 'لم يُسمع منه',
+
+  'readiness.identity_checked': 'تم التحقق من الهوية',
+  'readiness.consent': 'الموافقة موقّعة',
+  'readiness.allergies_read': 'قُرئت الحساسية',
+  'readiness.blood_available': 'الدم متوفر',
+  'readiness.team_present': 'الفريق حاضر',
+  'readiness.room_ready': 'القاعة جاهزة',
+
+  'decision.keep': 'إبقاء',
+  'decision.cancel': 'إلغاء',
+
   'department.admission': 'القبول',
   'department.maternity': 'الولادة',
   'department.laboratory': 'المخبر',
