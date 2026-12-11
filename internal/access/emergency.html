@@ -1,5 +1,5 @@
 {{- $t := .T -}}
-{{- define "items"}}{{if not .I.Recorded}}{{.T.NotRecorded}}{{else if not .I.Items}}{{.T.Empty}}{{else}}<ul>{{range .I.Items}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end -}}
+{{- define "items"}}{{if not .I.Recorded}}{{.T.NotRecorded}}{{else if not .I.Items}}{{.T.Empty}}{{else}}<ul>{{range .I.Items}}<li><bdi>{{.}}</bdi></li>{{end}}</ul>{{end}}{{end -}}
 <section class="emergency" lang="{{$t.Lang}}" dir="{{$t.Dir}}">
 <h2>{{fill $t.Answered .R.Answered (len .R.Hospitals)}}</h2>
 {{- $partial := lt .R.Answered (len .R.Hospitals)}}
@@ -31,7 +31,7 @@
 {{- end}}
 <dl>
 <dt>{{$t.Allergies}}</dt><dd>{{template "items" (pair $t .Summary.Allergies)}}</dd>
-<dt>{{$t.Blood}}</dt><dd>{{or .Summary.BloodGroup $t.NotRecorded}}</dd>
+<dt>{{$t.Blood}}</dt><dd>{{if .Summary.BloodGroup}}<bdi dir="ltr">{{.Summary.BloodGroup}}</bdi>{{else}}{{$t.NotRecorded}}{{end}}</dd>
 <dt>{{$t.Medicines}}</dt><dd>{{template "items" (pair $t .Summary.Medicines)}}</dd>
 <dt>{{$t.Conditions}}</dt><dd>{{template "items" (pair $t .Summary.Conditions)}}</dd>
 </dl>

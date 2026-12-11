@@ -316,7 +316,8 @@ func TestOneHospitalDoesNotAnswer(t *testing.T) {
 			}
 		}
 		html = render(t, r, "ar")
-		for _, want := range []string{"3 من 4", "C: لم يجب", `dir="rtl"`, "penicillin"} {
+		// Without its own direction, "O-" shows as "-O" in Arabic.
+		for _, want := range []string{"3 من 4", "C: لم يجب", `dir="rtl"`, "penicillin", `<bdi dir="ltr">O-</bdi>`} {
 			if !strings.Contains(html, want) {
 				t.Errorf("not on the Arabic screen: %q", want)
 			}
