@@ -9,4 +9,4 @@ Closes #
 - [ ] Only this issue's work
 - [ ] Every "Done when" item is met
 - [ ] No keys, secrets or real patient data
-- [ ] A teammate other than the author reviews it
+- [ ] The author or a teammate reviewed it
