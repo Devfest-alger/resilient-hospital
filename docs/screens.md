@@ -1,22 +1,26 @@
-# Screens (issue #37): plan
+# Screens: plan
 
-Status: **plan, waiting for approval**. No app code until approved.
+Status: **approved**, updated on 2026-12-11 for the round 6 screens and the backend on `main`. Issue #37 builds the shell. Every screen after that has its own issue.
 The product is Wasl / وصل. Invented data only.
+
+The screens follow the backend's model: **requests between departments** (`spec.md`, `docs/requests.md`), and a shared file between hospitals. They do not follow the PRD v0.1 referrals between hospitals; that model is dropped.
 
 ## 1. Where it lives and how it ships
 
-- The Vite project sits in `web/`, next to `web.go`. Branch `experience/37-screen-shell`, one pull request, `Closes #37`.
-- `vite build` writes `web/dist/`. `web.go` embeds it with `//go:embed all:dist`. It serves `GET /` → `dist/index.html` and `GET /web/` → `dist/`, the same routes as today. Vite `base: '/web/'`.
-- **`web/dist/` is committed.** `make build` and CI keep working with no Node and no internet. Building the screens is a separate step: `make web` (`npm ci && npm run build` in `web/`). A check in CI that `dist` matches the sources can come later.
-- Routes use the hash (`/#/reseau`). Reloading any screen needs no change on the Go side.
-- CSP stays `default-src 'self'`. Fonts are self-hosted from `@fontsource`. There is no inline script and no `<style>` element.
-- The vanilla `index.html`, `page.js`, `session.js` and `style.css` go away once the React sign-in and lock screen replace them, in the same pull request.
+- The Vite project sits in `web/`, next to `web.go`.
+- `vite build` writes `web/dist/`. `web.go` embeds it with `//go:embed dist`. It serves `GET /` → `dist/index.html` and `GET /web/` → `dist/`. Vite `base: '/web/'`.
+- **`web/dist/` is committed.** `make build` and CI keep working with no Node and no internet. Building the screens is a separate step: `make web` (`npm ci`, `npm test`, `npm run build` in `web/`). A check in CI that `dist` matches the sources can come later.
+- Routes use the hash (`/#/...`). Reloading any screen needs no change on the Go side.
+- CSP stays `default-src 'self'`:
+  - Fonts are self-hosted from `@fontsource`.
+  - There is no inline script and no `<style>` element.
+  - Vite never inlines assets: `data:` images would be blocked.
 
 ## 2. Stack (versions checked on 2026-12-11)
 
 | Package | Version | Why |
 |---|---|---|
-| vite | 8.4 | Build and dev server. Needs Node ≥ 20.19 (here 24.21) |
+| vite | 8.4 | Build and dev server. Needs Node ≥ 20.19 |
 | react, react-dom | 19.3 | |
 | typescript | from the Vite react-ts template | |
 | @tanstack/react-query | 5.108 | Polling and cache. `networkMode: 'always'`: the node is on the LAN, so the browser's online/offline events mean nothing here |
@@ -24,30 +28,34 @@ The product is Wasl / وصل. Invented data only.
 | @fontsource/schibsted-grotesk, @fontsource/vazirmatn | 5.3 | The Figma fonts: Schibsted Grotesk for French and for data, Vazirmatn for Arabic |
 | vitest | 5.1 | Unit tests for state mapping, the API client and dates |
 
-No UI kit and no CSS framework. The design is specific, so plain CSS modules on tokens are shorter than overriding a kit. No i18n library: the texts are the Figma `t/*` variables, typed, in two files.
+There is no UI kit and no CSS framework: plain CSS modules on tokens. There is no i18n library: the texts live in two typed files.
 
-Dev: `npm run dev` proxies `/api` to a running node, by default the maternity of `demo/hospital-a`: `https://127.0.0.1:18082`, `secure: false` for its local CA. `VITE_MOCK=all` runs every screen with no backend.
+**Dev:**
+- `npm run dev` in `web/` proxies `/api` to a running node: `WASL_NODE`, by default `http://127.0.0.1:8080`.
+- `VITE_MOCK=all` runs every screen with no backend.
 
 ## 3. French first, Arabic right to left
 
-- `<html lang dir>` is set by the language switch. Layout uses logical properties (`margin-inline-start`, `inset-inline-end`), so Arabic mirrors with no second stylesheet.
-- Arabic UI font Vazirmatn. Numbers, times, NIN, doses and blood groups stay in Schibsted Grotesk, left to right, wrapped in `<bdi dir="ltr">`. Western digits 0–9. Overlines lose their caps tracking in Arabic (`track-caps` 0, caps size 13/18), as the Figma AR mode does.
-- Arabic dates are written "11 ديسمبر 2026", with the time in its own node. That avoids the bidi reordering found in round 5c.
-- v1 in Arabic: the work list (screen 04). The other screens are French, and their components already take both.
+- **Direction:** the language switch sets `<html lang dir>`. Layout uses logical properties, so Arabic mirrors with no second stylesheet.
+- **Fonts and data:**
+  - The Arabic UI font is Vazirmatn.
+  - Numbers, times, NIN, doses and staff numbers stay in Schibsted Grotesk, left to right (`.data`, `<bdi>`), with Western digits 0–9.
+  - Overlines lose their caps and tracking in Arabic, as the Figma AR mode does.
+- **Dates:** in Africa/Algiers time. Arabic uses `ar-DZ` with Western digits and the Maghreb month names.
+- **v1 in Arabic:** the work list (S2d) and the sign-in. The other screens are in French, and their components already take both.
 
 ## 4. Design tokens, from the Figma variables
 
-`src/styles/tokens.css` is generated once from Figma collections Primitives, Color, Space and Language, and checked by hand against `ramps-a.json`.
+`src/styles/tokens.css` comes from the Figma collections Primitives, Color, Space and Language.
 
-- **Ramps:** neutral, blue, green, amber, red, violet, each 000–1000, one job per step.
 - **Semantic:**
   - Page `#FAFAF7`. Surface `#FFF`. Hover `#F2F1EC`. Selected `#E8E6DF`.
-  - Text `#141414` / `#2F2E2B` / `#4D4C47`. Border `#DAD8D0`.
+  - Text `#141414` / `#2F2E2B` / `#4D4C47`. Border `#DAD8D0`, control border `#8F8C82`.
   - Action primary `#141414`. Danger `#D52B1E`.
   - Waiting icon `#2440B8`. Success `#13803F`. Warning signal `#F5B800`.
-- **Space:** 4, 8, 12, 16, 24, 32, 48. Radius: none (0) on every approved screen.
+- **Space:** 4, 8, 12, 16, 24, 32, 48. Radius: none (0).
 - **Size:** control 40, row 48, row tall 64.
-- **Type** (Figma text styles → CSS classes):
+- **Type:**
 
 | Style | Size/line | Weight |
 |---|---|---|
@@ -59,94 +67,190 @@ Dev: `npm run dev` proxies `/api` to a running node, by default the maternity of
 | Label, Label strong, Button | 15/20 | 500, 600 |
 | Small, Caption, Label small | 13/18 | 400, 500 |
 | Data, Data small | 16/20 and 13/18 | 500, 400 |
-| Overline, Table head | 11/14, tracking 0.9, caps | 600 |
+| Overline, Table head | 11/14, tracking 0.9, caps (AR 13/18, no caps) | 600 |
 
-- **Texts:** `t/referral/*`, `t/banner/*`, `t/record/*`, `t/allergy/*` and `t/identity/temporary` become `src/i18n/fr.ts` and `ar.ts`, with the same keys and a type that fails the build if a key is missing in either language.
+- **Texts:** `src/i18n/fr.ts` and `ar.ts`, with the same keys. A missing key in either language fails the build.
 
-## 5. Components (the Figma library "round 5")
+## 5. Components (Figma library, round 6)
 
-| Code | Figma set | Variants |
-|---|---|---|
-| `TopBar` | Top bar (r4 49:502) | Hospital · department · post, date, clock, person |
-| `ConnectionBanner` | 104:909 | Offline (amber), Cannot save (red), Back online (green, stays until "Compris") × FR/AR |
-| `StateGlyph`, `StatusLabel` | 103:833, 103:916 | Draft, Queued, Delivered, Accepted, Admitted, Failed, Declined |
-| `LastHeard` | 107:869 | Fresh, Stale (> 15 min), Unreachable |
-| `ReceivedData` | 107:909 | Fresh, Stale |
-| `Receipt` | 107:977 | Delivered, Queued, Failed |
-| `QueueItem` | 107:1057 | Queued, Failed, Delivered |
-| `Allergy` | 112:952 | Known (+ source), None known, Not recorded, Unavailable |
-| `PatientStrip` | 112:1085 | NIN, Temporary |
-| `WorkListHeader`, `WorkListRow` | 117:1327, 115:1045 | Default, Hover, Selected × FR/AR |
-| `ReferralCard` | 115:1268 | Sender queued/delivered, Receiver delivered/accepted |
-| `PeerRow` | 125:1073 | Self, Reachable, Stale, Unreachable |
-| `SectionLabel`, `Button`, `Field`, icons | r4 46:536, 47:533, 47:593, 25:* | |
-| `Logo` | 108:192, small 109:71 | The SVGs from `design-rounds/logo/` |
+| Code | Figma set | Variants | Built in |
+|---|---|---|---|
+| `TopBar` | Top bar (49:502, used at 117:108) | Logo, hospital · department · post, date, clock, person | #37 |
+| `ConnectionBanner` | 104:909 | Department down, Gateway down, Hospitals unreachable (amber), Cannot save (red), Back online (green, stays until "Compris") × FR/AR | #37 |
+| `Button`, `Field` | 47:533, 47:593 | Primary, Secondary, Danger, Ghost | #37 |
+| `Logo` | 108:192 | The SVG from `design-rounds/logo/` | #37 |
+| `RequestStatus` | Request status · r6 156:1199 | See §8 | #85 |
+| `FileStatus` | File status 155:1268 | Shared-file labels | S6 |
+| `BedStatus` | Bed status · r6 166:4064 | Free, Used, To clean, Closed | S5 |
+| `LastHeard` | 107:869 | Fresh, Stale (> 15 min), Unreachable | #87 |
+| `Allergy` | 112:952 | Known (+ who and when), None known, Not recorded | #85 |
+| `PatientStrip` | 112:1085 | NIN, Temporary | #85 |
+| `WorkListHeader`, `WorkListRow` | 117:1327, 115:1045 | Default, Hover, Selected × FR/AR | #85 |
+| `SectionLabel`, icons | 46:536, 25:* | | as needed |
 
-The round 5g sets (patient result, record entry, request row, inbox, value, audit, staff) wait for their screens' review.
+The round 5 sets built on referrals (Referral card, Receipt, Queue item, state glyphs 103:833 and 103:916) are not used.
 
 ## 6. Screen order
 
-Each screen is shown in the browser pane at 1366×768 next to the Figma frame, and needs your yes before the next one starts.
-
-One issue, one branch, one pull request each. The API questions are in #84.
+Round 6 board: "Screens · round 6 · spec" (156:2445). Each screen is shown in the browser pane at 1366×768 next to its Figma frame, and needs a yes before the next one starts. One issue, one branch, one pull request each.
 
 | # | Issue | Screen | Figma | Data |
 |---|---|---|---|---|
-| 0 | #37 | Shell: tokens, fonts, top bar, banner, language, sign-in, lock | 05 Sign in, 128:2032 (not reviewed) | real |
-| 1 | #85 | 01 Maternité, outage | 117:107 ✅ | mostly mock, see §7 |
-| 2 | #86 | 02 Admission, incoming referrals, network back | 121:219 ✅ | mock |
-| 3 | #87 | 03 Network, outbox | 126:735 ✅ | mock |
-| 4 | #88 | 04 Work list in Arabic | 128:1723 (not reviewed) | as 01 |
-| 5 | #38 | 06–11 | after their review | patients, requests and staff are real |
+| 0 | #37 | Shell: tokens, fonts, top bar, banner, language, S1 sign-in, S1b lock | S1 156:2533, S1b 159:2784 | real, `/api/node` mocked |
+| 1 | #85 | S2a Work list, maternity | 156:2448 | real requests |
+| 2 | #86 | S2c Pharmacy and S2b Laboratory: a department receives requests and decides | 156:2652, 156:2612 | real |
+| 3 | #87 | S9 Network view and agreement queue | 156:2488 | departments real; other hospitals, held entries and the queue mocked |
+| 4 | #88 | S2d Work list in Arabic | 156:2516 | as S2a |
+| 5 | #38 | S3 Find, urgent arrival · S4 Patient · S5 Beds · S10b Staff · S11 Stock | 156:2558, 156:2587, 167:3372, 156:2723, 168:3122 | real, with the mocks in §7 |
+| 6 | #38 | S10a Audit | 156:2694 | mocked until a read route exists |
+| 7 | #41, #45, #46 | S6 Shared file · S7a Transfer, ask and confirm · S7b Transfer, agree at B · printed form · S8 Receive at B | 169:4305, 163:2928, 156:2468, 165:59 / 165:154, 166:2826 | mocked until their routes exist |
 
 ## 7. API client
 
-`src/api/` has one typed function per route. Every call goes through `call()`: JSON `{data, error:{code, message}}`, an error code turned into FR/AR text, and the screen locked on `locked` / `signed_out`. This is the behaviour the old `session.js` had.
+`src/api/` has one typed function per route. Every call goes through `call()`.
 
-**Real routes:**
-- **Session:** sign in, check, keep-alive every 30 s while active, lock, sign out.
-- **Patients:** search, detail, register, provisional, confirm, link.
-- **Requests:** `box=in|out`, accept / decline / step / done / cancel, with `received` and `call_them`.
-- **Stays and beds.**
-- **`GET /api/departments/status`:** polled every 1 s, backing off to 15 s while nothing changes.
+**Rules for every call:**
+- **Origin:** same origin, with the session cookie. Cross-origin calls are refused.
+- **Answers:** every answer is `{data, error: {code, message} | null}`. The screen writes its own French and Arabic text from `code`, never from `message`.
+- **Activity:** only `POST`, `PUT` and `DELETE` count as activity.
+- **Session end:**
+  - After 10 idle minutes, the next call answers `locked` → S1b.
+  - Any call can answer `signed_out`: after 12 h, a restart, a password change or a disabled account → S1.
+- **No answer:** when the node does not answer at all, `call()` throws `offline` and the red banner shows.
+- **Permissions:** every permission is checked on the server. The screen hides what the role cannot do, and still explains a `no_access` answer.
+
+| `code` | HTTP | Screen text (FR) | Where |
+|---|---|---|---|
+| `wrong` | 401 | Identifiant ou mot de passe incorrect. | Sign in, unlock |
+| `wait` | 429 | Trop d'essais : ce poste attend 5 minutes. | Sign in, unlock (after 5 wrong passwords) |
+| `locked` | 401 | Écran verrouillé → S1b | All |
+| `signed_out` | 401 | Session terminée → S1 | All |
+| `no_access` | 403 | Votre rôle ne permet pas cela ici. | All actions |
+| `invalid` / `bad_request` | 400 | `message` next to the field, until each case has its own text | Forms |
+| `not_found` | 404 | Introuvable sur ce poste. | Detail pages |
+| `exists` | 409 | Ce NIN existe déjà. `data` = the patient, with an "Ouvrir" button | Register patient |
+| `decide` | 409 | Décidez pour chaque demande ouverte. `data` = the open requests | Discharge |
+| `conflict` | 409 | Déjà modifié par quelqu'un d'autre, rechargez. | Staff |
+| `too_large` | 413 | Image trop lourde (2 Mo, 4096 px au plus). | Imaging report |
+| `error` | 500 | Le poste n'a pas pu enregistrer. → red banner | All |
+
+**Real routes, by screen:**
+- **S1, S1b:**
+  - `POST /api/session {id, password}` and `GET /api/session` → `{id, name, roles[{role, department}]}`.
+  - Keep-alive: `POST /api/session/active` every 30 s while active.
+  - `POST /api/session/lock`. Unlocking is `POST /api/session` with the same `id`; `DELETE /api/session` changes the person.
+- **S2a, S2d:** `GET /api/requests?box=out` (and `box=in` for handovers), `GET /api/requests/{id}`, `POST /api/requests/{id}/cancel`.
+- **S2b:** `box=in`, then `POST …/accept`, `…/specimen`, `…/step {received}`, `…/result`, `…/release` and `…/decline {reason}`.
+- **S2c:** `box=in` (medicine, quantity and allergies on the request), `POST …/accept`, `…/dispense`, and `GET /api/stock?location=pharmacy`.
+- **S3:**
+  - `GET /api/patients?q=` (at most 50 results, never picks one).
+  - `POST /api/patients {provisional: true, sex, approx_age}`.
+  - `POST /api/patients/{id}/care {kind: arrival, …}` and `POST /api/stays`.
+- **S4:**
+  - `GET /api/patients/{id}`, `GET /api/patients/{id}/care`.
+  - `GET /api/stays`, `GET /api/beds`, `POST /api/requests`.
+- **S5:** `GET /api/beds`, `POST /api/beds/{id}/assign {stay}`, `…/state {state}`.
+- **S9:** `GET /api/departments/status` → `[{name, reachable, unreachable_since, last_heard}]`.
+- **S10b:** `GET /api/staff`, `POST /api/staff`, `POST /api/staff/{id}/disable`.
+- **S11:** `GET /api/stock?location=pharmacy`, `POST /api/stock/corrections` (a delivery in is a correction), `POST /api/stock/moves` (refill a cupboard).
+
+**Polling:**
+- `departments/status`: every 1 s, backing off to 15 s while nothing changes.
+- Work lists: every 5 s while the screen is visible. Polling does not count as activity.
 
 **Mocked, in `src/api/mock/`:**
-- Each mock function has the same signature as the real one it stands for, and a comment naming the issue that will provide the route.
-- A page using any mock shows a small "Données simulées" tag in the bottom-left corner, which is not in Figma. `?mock=off` hides it for screenshots.
+- Each mock has the same signature as the real function and names the issue it waits for.
+- A page using any mock shows a "Données simulées" tag. `?mock=off` hides it for screenshots.
 
-| Mocked | Proposed contract (to agree with the team) | Issue |
-|---|---|---|
-| Referrals between facilities (screens 01, 02, 03) | `GET /api/referrals?box=in\|out`, `POST …/{id}/accept\|decline\|retry`; states `draft queued delivered accepted declined admitted failed`, `attempts`, `next_try`, `received_at` | #45 |
-| Network status (banner, screen 03) | `GET /api/network/status` → `[{facility, kind, self, reachable, last_heard, queued, failed}]` | #9 |
-| Blood group, allergies | patient `blood_group`, `allergies: {state: known\|none\|not_recorded\|unavailable, items[], source}` | #32, #41 |
-| This node's facility and post | `GET /api/node` → `{hospital, department, post}` | none yet |
+| Mocked | Waits for |
+|---|---|
+| This node's hospital, department and post (`/api/node`) | #84 |
+| Patient blood group | #84, #45 |
+| Entries from other hospitals (S4), shared file (S6) | #41, #42, Raft #39 |
+| Other hospitals' reachability (S9, banner) | #9 |
+| Held incoming entries, "À décider" (S9) | #14 |
+| Audit read (S10a) | #38 |
+| Transfer, printed form, receiving at B (S7, S8) | #45, #46, QR test #44 |
 
-## 8. Connection states
+## 8. States and labels
 
-The rule on every screen: local care always works, the shared file is always consistent, and the screen says which one you are looking at.
+**Banner** (104:909, from `departments/status` and `call()`):
 
-| Banner | When | Source |
-|---|---|---|
-| none | everything answers | |
-| Offline, amber: "Mode hors ligne depuis 14:05" + "Envois en attente (n)" | no other facility reachable (network status) or a sibling department unreachable (`departments/status`) | real for departments, mock for facilities |
-| Cannot save, red: "Enregistrement impossible sur ce poste" | the page cannot reach its own node (`call` fails with `offline`) | real |
-| Back online, green, stays until "Compris" | change from offline to reachable | real for departments |
+| Banner | When |
+|---|---|
+| none | everything answers |
+| Department down, amber: "{Service} injoignable depuis 14:05" | one sibling department is unreachable; several give a count |
+| Gateway down, amber | the gateway department is unreachable: other hospitals cannot be reached |
+| Hospitals unreachable, amber | no other hospital answers (mocked until #9) |
+| Cannot save, red: "Enregistrement impossible sur ce poste" | the page cannot reach its own node |
+| Back online, green, stays until "Compris" | from any of the above back to none |
 
-- **"Last heard":** fresh, stale after 15 min, or unreachable, from `last_heard` / `unreachable_since`.
-- **Referral states:** Brouillon, En attente d'envoi, Délivré, Accepté, Refusé, Admis, Échec d'envoi.
-  - When the screen shows a backend **request** (between departments) rather than a referral, it maps this way: `received=false` → Queued; `received=true, requested` → Delivered; `accepted / in_progress / done` → Accepted; `declined` → Declined; `call_them` → Failed, with "Non reçu. Appelez le service."
-- **Shared-file labels:** "Dans cet hôpital seulement", "En attente d'accord", "Confirmé par les hôpitaux", "À vérifier", "Refusé" (Screens.md, M3-08). The r5 library has no set for them yet (only the hidden r4 `label/*`). Raft is not built yet either (#39). They come with the shared-file screen, from a Figma set that is still to be made.
+**Request status** (156:1199), worked out from `state`, `received`, `call_them`, `cancel_asked` and `step`:
 
-## 9. Gaps to raise with the team
+| Backend | Label |
+|---|---|
+| `requested`, `received: false` | Demandée |
+| `requested`, `received: true` | Reçue |
+| `call_them: true` (urgent, not received after 1 min) | Non reçue · appelez |
+| `accepted` | Acceptée |
+| `in_progress` | En cours · {step} |
+| `done` | Terminée |
+| `declined` | Refusée + `decline_reason` |
+| `cancelled` | Annulée |
+| `cancel_asked: true` on a started request | adds "· annulation demandée" |
 
-1. **Two product bases.** The approved screens 01–03 follow PRD v0.1: referrals between facilities, an outbox, 7 states. The backend follows `spec.md`: requests between departments, a shared file through Raft. Screens 01–03 run on mocks until #45 and #9 exist, or until the team picks one model.
-2. Contracts in §7: referrals, network status, allergies and blood group, `/api/node`.
-3. The quarantine route (#14, "À décider") and an audit read route (#38).
-4. Error codes stay stable. The UI writes its own FR/AR text from them.
-5. `web/dist` committed, plus `make web`. This pull request changes `web.go` and the `Makefile` only.
+**Steps:**
 
-## 10. Tests
+| Kind | Steps |
+|---|---|
+| lab | prélevé, reçu au labo, saisi, libéré |
+| medicine | préparé, délivré, with "{dispensed} sur {quantity}" |
+| imaging | programmé, arrivé, réalisé, compte rendu libéré |
+| surgery | programmée, prête, commencée, terminée |
+| handover | none: accepted means the responsibility moved |
 
-- **Vitest:** request → referral state mapping, banner state from status, `call()` error handling, Arabic dates.
+**Other values:**
+
+| Field | Labels |
+|---|---|
+| Kind | Analyse, Médicament, Imagerie, Opération, Relève |
+| Priority | Urgent, Normal |
+| Urgency at arrival | Normal, Urgent, Très urgent |
+| Allergies | `unknown` Allergies non connues · `none` Aucune allergie · `known` + items, with who recorded them and when |
+| Bed | Libre, Occupé, À nettoyer, Fermé |
+| Surgery room | Libre, Réservée, En cours, À nettoyer |
+| Stock line | `expired: true` → Périmé, cannot leave; otherwise Disponible |
+| Patient | `identity_confirmed: false` → "Identité non confirmée"; `possible_duplicate` → "Doublon possible" |
+| Department heard | À l'instant, a time (stale after 15 min), or Jamais entendu |
+
+**Medicines** travel as IDs (for example `oxytocin-5iu`). The screens need an FR/AR name table, which does not exist yet.
+
+## 9. Facts from `main` the screens rely on
+
+- Staff are identified by staff numbers: `staff-NNN`.
+- Five wrong passwords give `wait` (429) for 5 minutes.
+- A session ends after 12 hours.
+- Lab values have no reference ranges: they are recorded, never interpreted.
+- Beds have no room.
+- Stock has no low level and no movement history.
+- There is no `blood_group`, no `/api/node` and no audit read route.
+
+## 10. Gaps raised in #84
+
+Listed on #84 (https://github.com/Devfest-alger/resilient-hospital/issues/84#issuecomment-7628411996):
+
+1. `GET /api/node` → `{hospital, department, post}`.
+2. Patient blood group.
+3. Network status of other hospitals (#9).
+4. Audit read and chain check (#38).
+5. Held incoming entries (#14).
+6. Shared file and queue (#41, #42), transfer (#45), paper record (#46).
+7. Medicine names in French and Arabic.
+8. Phone numbers of departments and hospitals, for "appelez".
+9. Vital signs and notes after arrival: no care entry kind holds them.
+
+## 11. Tests
+
+- **Vitest:** request status mapping, banner state, `call()` error handling, dates in both languages.
 - **Visual:** each screen at 1366×768 against its Figma frame, in the browser pane. Arabic at the same size.
-- **By hand:** keyboard through the work list, focus visible, `prefers-reduced-motion`, both languages switched on the sign-in screen (the "Done when" of #37).
+- **By hand:** keyboard through the work list, focus visible, `prefers-reduced-motion`, both languages switched on the sign-in screen.
