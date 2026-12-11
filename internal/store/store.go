@@ -286,4 +286,49 @@ CREATE TABLE beds (
 ) STRICT;
 CREATE INDEX beds_stay ON beds (stay) WHERE stay <> '';
 `,
+	// 6: care records and stock (issue #32).
+	`
+-- Every recorded care fact. Never changed or deleted.
+CREATE TABLE care_entries (
+	id         TEXT PRIMARY KEY, -- the event's ID
+	patient    TEXT NOT NULL,
+	type       TEXT NOT NULL,
+	department TEXT NOT NULL,
+	at         TEXT NOT NULL,
+	by         TEXT NOT NULL,
+	data       TEXT NOT NULL
+) STRICT;
+CREATE INDEX care_entries_patient ON care_entries (patient, at);
+
+CREATE TABLE newborns (
+	child        TEXT PRIMARY KEY,
+	mother       TEXT NOT NULL,
+	born_at      TEXT NOT NULL,
+	sex          TEXT NOT NULL,
+	weight_grams INTEGER NOT NULL
+) STRICT;
+CREATE INDEX newborns_mother ON newborns (mother);
+
+-- Every stock change. A place's count is what came in minus what went out.
+-- from_loc empty: added by a correction. to_loc empty: to a patient, or
+-- removed by a correction.
+CREATE TABLE stock_moves (
+	id       TEXT PRIMARY KEY, -- the event's ID
+	kind     TEXT NOT NULL CHECK (kind IN ('move', 'correction')),
+	from_loc TEXT NOT NULL,
+	to_loc   TEXT NOT NULL,
+	medicine TEXT NOT NULL,
+	batch    TEXT NOT NULL,
+	expiry   TEXT NOT NULL,
+	quantity INTEGER NOT NULL CHECK (quantity > 0),
+	patient  TEXT NOT NULL,
+	request  TEXT NOT NULL,
+	reason   TEXT NOT NULL,
+	at       TEXT NOT NULL,
+	by       TEXT NOT NULL
+) STRICT;
+CREATE INDEX stock_moves_from ON stock_moves (from_loc, medicine);
+CREATE INDEX stock_moves_to ON stock_moves (to_loc, medicine);
+CREATE INDEX stock_moves_request ON stock_moves (request) WHERE request <> '';
+`,
 }

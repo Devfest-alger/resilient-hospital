@@ -136,6 +136,8 @@ Requests between departments, with work lists and "Not received. Call them.": [d
 
 Stays, beds, handover and discharge: [docs/stays.md](docs/stays.md).
 
+Urgent arrival, emergency cupboard and birth: [docs/care.md](docs/care.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
