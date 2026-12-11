@@ -142,6 +142,8 @@ Laboratory: specimens, and results verified by a second person: [docs/laboratory
 
 Pharmacy: dispensing and refilling cupboards: [docs/pharmacy.md](docs/pharmacy.md).
 
+Radiology: rooms, reports and the key image: [docs/radiology.md](docs/radiology.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).

@@ -346,4 +346,28 @@ CREATE TABLE lab_drafts (
 ) STRICT;
 CREATE INDEX lab_drafts_request ON lab_drafts (request, at);
 `,
+	// 8: radiology reports (issue #35). Kept only in radiology until release.
+	`
+CREATE TABLE imaging_drafts (
+	id         TEXT PRIMARY KEY, -- the event's ID
+	request    TEXT NOT NULL,
+	conclusion TEXT NOT NULL,
+	at         TEXT NOT NULL,
+	by         TEXT NOT NULL
+) STRICT;
+CREATE INDEX imaging_drafts_request ON imaging_drafts (request);
+
+-- One image in parts, named by the SHA-256 of its bytes.
+CREATE TABLE image_parts (
+	request TEXT NOT NULL,
+	sha256  TEXT NOT NULL,
+	part    INTEGER NOT NULL,
+	parts   INTEGER NOT NULL,
+	type    TEXT NOT NULL,
+	size    INTEGER NOT NULL,
+	data    BLOB NOT NULL,
+	at      TEXT NOT NULL,
+	PRIMARY KEY (request, sha256, part)
+) STRICT;
+`,
 }
