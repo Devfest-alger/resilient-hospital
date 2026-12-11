@@ -123,13 +123,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Before the screens' routes: the shared file needs it.
 	var agreement *agree.Agreement
 	var extra []func(*http.ServeMux)
+	var sendWaiting func(context.Context)
 	if peers != nil {
 		if agreement, err = openAgreement(cfg, peers, logger); err != nil {
 			logger.Error("no agreement with other hospitals", "error", err)
-		} else if add, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
+		} else if add, run, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
 			logger.Warn("no shared file", "error", err)
 		} else {
-			extra = append(extra, add)
+			extra, sendWaiting = append(extra, add), run
 		}
 	}
 	api := n.API(extra...)
@@ -177,6 +178,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		n.Run(ctx)
 	}()
 	if peers != nil {
+		if sendWaiting != nil {
+			wg.Go(func() { sendWaiting(ctx) })
+		}
 		// Opened before the peer port, which then serves it too.
 		if agreement != nil {
 			// The gateway's own audit: it records what crosses to other

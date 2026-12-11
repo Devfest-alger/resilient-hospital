@@ -430,4 +430,25 @@ CREATE TABLE shared_files (
 	file_id TEXT NOT NULL UNIQUE
 ) STRICT;
 `,
+	// 12: shared entries waiting for the other hospitals (issue #42), sealed
+	// and signed when a person pressed share. Sent in order; a sent one keeps
+	// its answer, as history: nothing is deleted.
+	`
+CREATE TABLE shared_queue (
+	seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+	entry_id   TEXT NOT NULL UNIQUE,
+	file_id    TEXT NOT NULL,
+	sealed     BLOB NOT NULL,
+	queued_at  INTEGER NOT NULL,
+	tries      INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '',
+	sent_at    INTEGER,
+	position   INTEGER,
+	answer     TEXT,
+	reason     TEXT
+) STRICT;
+CREATE INDEX shared_queue_waiting ON shared_queue (seq) WHERE sent_at IS NULL;
+CREATE TRIGGER shared_queue_keep BEFORE DELETE ON shared_queue
+	BEGIN SELECT RAISE(ABORT, 'shared entries are never deleted'); END;
+`,
 }

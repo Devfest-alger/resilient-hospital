@@ -74,6 +74,11 @@ func TestNothingLeavesWithoutPressingShare(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	a, err := New(h["A"].keys, l, h["A"].members, n.DB) // A's gateway, with its own database
+	if err != nil {
+		t.Fatal(err)
+	}
+	h["A"] = a
 	mux := http.NewServeMux()
 	n.Staff.Routes(mux)
 	(&Server{Files: h["A"], DB: n.DB, Staff: n.Staff, Hospital: n.Hospital, Audit: n.Audit}).Routes(mux)
@@ -143,5 +148,32 @@ func TestNothingLeavesWithoutPressingShare(t *testing.T) {
 	}
 	if all, err := h["B"].Read(ctx, data["file_id"].(string)); err != nil || len(all) != 3 || !all[1].Readable {
 		t.Errorf("B reads %v %v", all, err)
+	}
+
+	// Cut off (#42): the share waits, 202, and the queue shows it.
+	l.down.Store(true)
+	if status, out := doctor.call(http.MethodPost, path, ShareIn{Type: "summary", Text: "while cut off", Allergies: []string{"latex"}}); status != http.StatusAccepted ||
+		out["data"].(map[string]any)["answer"] != Waiting {
+		t.Fatalf("cut off: %d %v", status, out)
+	}
+	if status, out := nurse.call(http.MethodGet, "/api/network/queue", nil); status != http.StatusOK || out["data"].(map[string]any)["waiting"] != 1.0 {
+		t.Errorf("queue: %d %v", status, out)
+	}
+	if status, _ := doctor.call(http.MethodPost, path, ShareIn{Type: "remark", Text: "x", Allergies: []string{"latex"}}); status != http.StatusBadRequest {
+		t.Errorf("allergies in a remark: %d", status)
+	}
+	l.down.Store(false)
+	h["A"].Flush(ctx)
+	_, out = nurse.call(http.MethodGet, "/api/shared/"+p.ID, nil)
+	data = out["data"].(map[string]any)
+	entries = data["entries"].([]any)
+	if e := entries[len(entries)-1].(map[string]any); e["label"] != "agreed" || e["text"] != "while cut off" {
+		t.Errorf("after: %v", e)
+	}
+	if data["last_confirmed_at"] == nil || len(data["allergies"].([]any)) != 1 {
+		t.Errorf("view: %v", data)
+	}
+	if status, _ := doctor.call(http.MethodPost, "/api/shared/"+p.ID+"/settle", map[string]any{"text": "x"}); status != http.StatusBadRequest {
+		t.Errorf("settle with no dispute: %d", status)
 	}
 }

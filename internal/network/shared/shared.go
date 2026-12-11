@@ -20,10 +20,13 @@ import (
 	"crypto/hmac"
 	"crypto/hpke"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
@@ -37,10 +40,9 @@ import (
 var Shareable = []string{"summary", "lab", "imaging", "care_event", "transfer", "remark"}
 
 var (
-	ErrNoFile    = errors.New("no shared file")
-	ErrNoAccess  = errors.New("this hospital has no access to the file")
-	ErrInvalid   = errors.New("invalid")
-	ErrNotAgreed = errors.New("the other hospitals could not be reached: nothing was shared")
+	ErrNoFile   = errors.New("no shared file")
+	ErrNoAccess = errors.New("this hospital has no access to the file")
+	ErrInvalid  = errors.New("invalid")
 )
 
 // Ledger is the agreed list of entries: the agreement between hospitals.
@@ -73,17 +75,24 @@ type Files struct {
 	keys    Keys
 	ledger  Ledger
 	members func() (Members, error)
+	db      *sql.DB // the node's: the queue, and which file is whose
 	now     func() time.Time
+
+	sending   sync.Mutex // one sender at a time, so the order holds
+	behind    bool       // the last try failed: a return is a new round
+	round     Round
+	confirmed atomic.Int64 // when the others were last heard, Unix seconds
 }
 
-func New(keys Keys, ledger Ledger, members func() (Members, error)) (*Files, error) {
+// New needs the node's database, opened by store.Open.
+func New(keys Keys, ledger Ledger, members func() (Members, error), db *sql.DB) (*Files, error) {
 	if keys.Hospital == "" || len(keys.Signing) != ed25519.PrivateKeySize || keys.Sealing == nil {
 		return nil, errors.New("shared: this hospital's keys are missing")
 	}
 	if len(keys.NIN) < 32 {
 		return nil, errors.New("shared: the NIN key must be at least 32 bytes")
 	}
-	return &Files{keys: keys, ledger: ledger, members: members, now: time.Now}, nil
+	return &Files{keys: keys, ledger: ledger, members: members, db: db, now: time.Now}, nil
 }
 
 // Patient is who a file is about, inside the opening entry.
@@ -165,6 +174,9 @@ func (f *Files) Share(ctx context.Context, file, author, typ, text string, detai
 	if !slices.Contains(access, f.keys.Hospital) {
 		return Result{}, ErrNoAccess
 	}
+	if typ == "summary" && replaces == nil {
+		replaces = latestSummaries(all)
+	}
 	return f.propose(ctx, m, f.header(file, typ, author, replaces), content{Text: text, Details: details}, access)
 }
 
@@ -216,12 +228,7 @@ func (f *Files) propose(ctx context.Context, m Members, h envelope.Header, c con
 	if err != nil {
 		return Result{}, err
 	}
-	position, err := f.ledger.Propose(ctx, sealed)
-	if err != nil {
-		return Result{}, fmt.Errorf("%w (%v)", ErrNotAgreed, err)
-	}
-	d, err := f.ledger.Decision(ctx, position)
-	return Result{h.EntryID, position, d}, err
+	return f.queue(ctx, h.EntryID, h.FileID, sealed)
 }
 
 // Entry is one entry of a file, as this hospital sees it.
@@ -236,6 +243,11 @@ type Entry struct {
 	Replaces  []string `json:"replaces,omitempty"`
 	Receivers []string `json:"receivers"`
 	rules.Decision
+	// Label is what a person is told: agreed, waiting, to_check or rejected.
+	Label string `json:"label"`
+	// State: current, or replaced by a later version; disputed while a
+	// summary is not settled. Empty for a rejected or waiting entry.
+	State string `json:"state,omitempty"`
 	// Readable is false for an entry this hospital has no key for.
 	Readable bool     `json:"readable"`
 	Patient  *Patient `json:"patient,omitempty"`
@@ -263,6 +275,52 @@ func (f *Files) Read(ctx context.Context, file string) ([]Entry, error) {
 		return nil, ErrNoAccess
 	}
 	return all, nil
+}
+
+// Settle ends a dispute: a summary that replaces the current summary and
+// every disputed one. The doctor writes it; both old versions stay readable.
+func (f *Files) Settle(ctx context.Context, file, author, text string, details any) (Result, error) {
+	all, err := f.Read(ctx, file)
+	if err != nil {
+		return Result{}, err
+	}
+	var replaces []string
+	for _, e := range all {
+		if e.Type == "summary" && (e.State == "current" || e.State == "disputed") {
+			replaces = append(replaces, e.EntryID)
+		}
+	}
+	if !slices.ContainsFunc(all, func(e Entry) bool { return e.Type == "summary" && e.State == "disputed" }) {
+		return Result{}, fmt.Errorf("%w: nothing to settle in this file", ErrInvalid)
+	}
+	return f.Share(ctx, file, author, "summary", text, details, replaces)
+}
+
+// Allergy is one allergy, and the version it comes from.
+type Allergy struct {
+	Name     string `json:"name"`
+	EntryID  string `json:"entry_id"`
+	Hospital string `json:"hospital"`
+	Disputed bool   `json:"disputed"`
+}
+
+// Allergies are those of the current summary and, while it is disputed, of
+// every disputed version too: no allergy is hidden by a dispute.
+func Allergies(all []Entry) []Allergy {
+	out := []Allergy{}
+	for _, e := range all {
+		if e.Type != "summary" || (e.State != "current" && e.State != "disputed") {
+			continue
+		}
+		d, _ := e.Details.(map[any]any)
+		list, _ := d["allergies"].([]any)
+		for _, a := range list {
+			if name, ok := a.(string); ok {
+				out = append(out, Allergy{name, e.EntryID, e.Hospital, e.State == "disputed"})
+			}
+		}
+	}
+	return out
 }
 
 // Find gives the file of a NIN, if a hospital opened one with it.
@@ -324,6 +382,17 @@ func (f *Files) entries(ctx context.Context, m Members, file string) ([]Entry, e
 	if err != nil {
 		return nil, err
 	}
+	// Then this hospital's own entries still waiting: it reads them, and
+	// seals the next ones for the access they will give.
+	queued, err := f.waiting(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range queued {
+		if v, err := envelope.Verify(a.Bytes, m); err == nil {
+			found = append(found, agreed{a, v})
+		}
+	}
 	open := func(v *envelope.Entry, keys map[string]envelope.EntryKey) (content, *envelope.EntryKey, bool) {
 		raw, key, err := v.Open(f.keys.Hospital, f.keys.Sealing, now)
 		if errors.Is(err, envelope.ErrNotReceiver) {
@@ -372,15 +441,67 @@ func (f *Files) entries(ctx context.Context, m Members, file string) ([]Entry, e
 		}
 		out = append(out, e)
 	}
+	label(out)
 	return out, nil
+}
+
+// latestSummaries is what a new summary replaces when the person names
+// nothing: the summaries this hospital sees as latest, its own waiting ones
+// included, never a disputed one: only Settle ends a dispute. Two hospitals
+// that start from the same version make a dispute.
+func latestSummaries(all []Entry) []string {
+	replaced := map[string]bool{}
+	for _, e := range all {
+		if e.Answer == rules.Accepted || e.Answer == Waiting {
+			for _, r := range e.Replaces {
+				replaced[r] = true
+			}
+		}
+	}
+	var out []string
+	for _, e := range all {
+		if e.Type == "summary" && (e.State == "current" || e.Label == Waiting) && !replaced[e.EntryID] {
+			out = append(out, e.EntryID)
+		}
+	}
+	return out
+}
+
+// label tells each entry's label and state, from the answers.
+func label(all []Entry) {
+	replaced := map[string]bool{}
+	for _, e := range all {
+		if e.Answer == rules.Accepted {
+			for _, r := range e.Replaces {
+				replaced[r] = true
+			}
+		}
+	}
+	for i := range all {
+		e := &all[i]
+		switch e.Answer {
+		case rules.Accepted:
+			e.Label, e.State = "agreed", "current"
+		case rules.Disputed:
+			e.Label, e.State = "to_check", "disputed"
+		case Waiting:
+			e.Label = Waiting
+		default:
+			e.Label = "rejected"
+		}
+		if e.State != "" && replaced[e.EntryID] {
+			e.State = "replaced"
+		}
+	}
 }
 
 // accessOf lists the hospitals with access, as the rules (#40) give it: the
 // hospital that opened the file, and the receivers of each accepted grant.
+// This hospital's own waiting entries count too, as they will once agreed.
 func accessOf(all []Entry) []string {
 	var access []string
 	for _, e := range all {
-		if e.Answer != rules.Accepted {
+		if e.Answer != rules.Accepted && e.Answer != Waiting {
 			continue
 		}
 		if len(access) == 0 {
