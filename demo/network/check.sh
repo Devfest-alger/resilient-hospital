@@ -77,11 +77,22 @@ done
 # real Nebula certificate, and claims to be B. B's own program, from the same
 # place, gets in above: only the key differs.
 HELPER=docker.io/library/golang:1.27.5-alpine
+# grep -c reads the whole log: grep -q would stop early, and the broken pipe
+# would count as a failure.
+refusals() {
+	podman logs hospitals-a-gateway 2>&1 | grep -c 'peer refused.*belongs to no hospital in the signed list'
+}
 stranger() { # from, to address
+	before=$(refusals)
 	out=$(podman run --rm --network "container:hospitals-$1-gateway" -v "$PWD/stranger:/s:ro,z" -e GOFLAGS=-buildvcs=false \
 		"$HELPER" go run /s/main.go "$2:8443" "$(echo "$1" | tr abc ABC)" 2>&1)
 	case "$out" in refused:*) ;; *) echo "     $out"; return 1 ;; esac
-	podman logs hospitals-a-gateway 2>&1 | grep -q 'peer refused.*belongs to no hospital in the signed list'
+	# A new line, not one an earlier run left.
+	for _ in 1 2 3 4 5; do
+		[ "$(refusals)" -gt "$before" ] && return 0
+		sleep 1
+	done
+	return 1
 }
 expect "a valid Nebula certificate with an unknown key is refused (B's machine calls A)" stranger b 10.42.1.1
 # The peer port is on the Nebula address and no other. Asked from inside the

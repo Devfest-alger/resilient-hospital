@@ -3,9 +3,11 @@ package node
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,13 +22,14 @@ type cluster struct {
 	t       *testing.T
 	cfgs    map[string]*config.Config
 	addrs   map[string]string
+	held    map[string]net.Listener // ports of nodes not started yet
 	nodes   map[string]*Node
 	running map[string]func()
 }
 
 func newCluster(t *testing.T, names ...string) *cluster {
 	t.Helper()
-	c := &cluster{t, map[string]*config.Config{}, map[string]string{}, map[string]*Node{}, map[string]func(){}}
+	c := &cluster{t, map[string]*config.Config{}, map[string]string{}, map[string]net.Listener{}, map[string]*Node{}, map[string]func(){}}
 	prints := map[string]string{}
 	for _, n := range names {
 		dir := filepath.Join(t.TempDir(), n)
@@ -39,8 +42,9 @@ func newCluster(t *testing.T, names ...string) *cluster {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.addrs[n] = ln.Addr().String()
-		ln.Close()
+		// Kept open until the node starts: a port released here can be taken
+		// by another connection before it is asked for again.
+		c.addrs[n], c.held[n] = ln.Addr().String(), ln
 		c.cfgs[n] = &config.Config{Hospital: "A", Data: dir, Siblings: map[string]config.Sibling{}}
 		if n == "gateway" {
 			c.cfgs[n].Gateway = true
@@ -63,9 +67,10 @@ func newCluster(t *testing.T, names ...string) *cluster {
 
 func (c *cluster) start(name string) {
 	c.t.Helper()
-	ln, err := net.Listen("tcp", c.addrs[name])
-	if err != nil {
-		c.t.Fatal(err)
+	ln := c.held[name]
+	delete(c.held, name)
+	if ln == nil {
+		ln = c.listen(name)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	node, err := Open(ctx, c.cfgs[name], nil, Options{Every: 10 * time.Millisecond, MaxWait: 50 * time.Millisecond})
@@ -91,6 +96,21 @@ func (c *cluster) start(name string) {
 	c.nodes[name], c.running[name] = node, stop
 }
 
+// listen takes a stopped node's port again, waiting if something holds it for
+// a moment.
+func (c *cluster) listen(name string) net.Listener {
+	c.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		ln, err := net.Listen("tcp", c.addrs[name])
+		if err == nil {
+			return ln
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(deadline) {
+			c.t.Fatal(err)
+		}
+	}
+}
+
 func (c *cluster) stop(name string) { c.running[name]() }
 
 // eventually waits until ok holds.
@@ -104,6 +124,19 @@ func (c *cluster) eventually(what string, ok func() bool) {
 }
 
 func age(n int) *int { return &n }
+
+// A port can be taken for a moment while its node is stopped, by another
+// test's outgoing connection. The restart waits for it.
+func TestARestartWaitsForAPortTakenForAMoment(t *testing.T) {
+	c := newCluster(t, "gateway", "maternity")
+	c.stop("maternity")
+	thief, err := net.Listen("tcp", c.addrs["maternity"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { thief.Close() })
+	c.start("maternity")
+}
 
 // Done when: admission stopped, maternity opens a provisional patient. When
 // admission is back and confirms her, the mark disappears in maternity.

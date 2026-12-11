@@ -43,6 +43,7 @@ Hospital A alone, without Nebula: see the README.
 make test                    # Go tests
 make check                   # the running three hospitals
 ./scripts/enrol_test.sh      # certificates and who may join
+./demo/network/check_test.sh # one demo check, with a fake podman
 ```
 
 Keys made by the demo are throwaway. For real keys see
