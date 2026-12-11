@@ -51,6 +51,15 @@ func (s *Service) Schedule(ctx context.Context, by, id string, sl Slot) (Request
 		if r.Kind != "imaging" && r.Kind != "surgery" {
 			return invalid("only an examination or an operation has a room")
 		}
+		if r.Kind == "surgery" {
+			ok, err := roomExists(ctx, tx, r.To, sl.Room)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return invalid("no room %s in %s", sl.Room, r.To)
+			}
+		}
 		taken, err := roomTaken(ctx, tx, r, sl)
 		if err != nil {
 			return err
@@ -84,7 +93,7 @@ func roomTaken(ctx context.Context, q querier, r Request, sl Slot) (string, erro
 }
 
 // scheduleRight is the right needed to give a room, by kind.
-var scheduleRight = map[string]staff.Action{"imaging": staff.ScheduleImaging}
+var scheduleRight = map[string]staff.Action{"imaging": staff.ScheduleImaging, "surgery": staff.WriteCare}
 
 func (s *Service) slotRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/requests/{id}/schedule", s.staff.Require(staff.ReadIdentity, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
