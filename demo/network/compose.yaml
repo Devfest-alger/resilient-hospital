@@ -24,20 +24,24 @@ x-nebula: &nebula
 
 services:
   a-gateway:
+    container_name: hospitals-a-gateway
     sysctls: { net.ipv4.ping_group_range: "0 0" }
+    volumes: ["../network/generated/a-network.yaml:/etc/hospital/network.yaml:ro,z"]
     networks:
-      hospital-a: {}
+      hospital-a: { ipv4_address: 10.89.45.250 } # where its departments reach it
       internet: { ipv4_address: 10.89.44.11 }
   b-gateway:
     <<: *gateway
-    volumes: ["../network/generated/b.yaml:/etc/hospital/config.yaml:ro,z", "tls-b:/etc/hospital/tls:ro", "gateway-b:/var/lib/hospital"]
+    container_name: hospitals-b-gateway
+    volumes: ["../network/generated/b.yaml:/etc/hospital/config.yaml:ro,z", "../network/generated/b-network.yaml:/etc/hospital/network.yaml:ro,z", "tls-b:/etc/hospital/tls:ro", "gateway-b:/var/lib/hospital"]
     ports: ["127.0.0.1:18180:8080"]
     networks:
       hospital-b: {}
       internet: { ipv4_address: 10.89.44.12 }
   c-gateway:
     <<: *gateway
-    volumes: ["../network/generated/c.yaml:/etc/hospital/config.yaml:ro,z", "tls-c:/etc/hospital/tls:ro", "gateway-c:/var/lib/hospital"]
+    container_name: hospitals-c-gateway
+    volumes: ["../network/generated/c.yaml:/etc/hospital/config.yaml:ro,z", "../network/generated/c-network.yaml:/etc/hospital/network.yaml:ro,z", "tls-c:/etc/hospital/tls:ro", "gateway-c:/var/lib/hospital"]
     ports: ["127.0.0.1:18280:8080"]
     networks:
       hospital-c: {}
@@ -63,6 +67,8 @@ services:
     volumes: ["../network/generated/C:/etc/nebula:ro"]
 
 networks:
+  hospital-a:
+    ipam: { config: [{ subnet: 10.89.45.0/24 }] }
   hospital-b: {}
   hospital-c: {}
   internet:
@@ -70,7 +76,7 @@ networks:
     ipam: { config: [{ subnet: 10.89.44.0/24 }] }
 
 volumes:
-  gateway-b: { name: hospital-b-gateway }
-  gateway-c: { name: hospital-c-gateway }
+  gateway-b: { name: hospital-b-gateway, external: true } # made by setup.sh
+  gateway-c: { name: hospital-c-gateway, external: true }
   tls-b: { name: hospital-b-tls, external: true } # made by setup.sh
   tls-c: { name: hospital-c-tls, external: true }

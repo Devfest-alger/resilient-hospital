@@ -21,7 +21,7 @@ trap cleanup EXIT
 cleanup
 
 for h in a b c; do
-	for p in 8443 $OTHER; do
+	for p in $OTHER; do # 8443 is the hospital's own peer port (#7)
 		podman exec -d "hospitals-$h-nebula" nc -lk -p "$p" -e cat >/dev/null || exit 1
 	done
 done
@@ -34,8 +34,10 @@ try() { for _ in $(seq 10); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; 
 opens() { podman exec "$1" nc -z -w 2 "$2" "$3"; } # container, address, port
 
 # The listeners are really there: each hospital sees its own.
-for h in a b c; do
-	for p in 8443 $OTHER; do
+for pair in a:1 b:2 c:3; do
+	h=${pair%:*}
+	try podman exec "hospitals-$h-nebula" nc -z -w 2 "10.42.${pair#*:}.1" 8443 || no "no peer port on $h: results below prove nothing"
+	for p in $OTHER; do
 		try podman exec "hospitals-$h-nebula" nc -z -w 2 127.0.0.1 "$p" || no "no listener on $h port $p: results below prove nothing"
 	done
 done

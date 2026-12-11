@@ -45,7 +45,7 @@ for n in $NODES; do
 		if [ "$n" = gateway ]; then
 			echo "departments: []"
 			echo "gateway: true"
-			echo "network: /etc/hospital/network.yaml    # Nebula: not read yet"
+			echo "network: /etc/hospital/network.yaml    # not here: this demo has no peers"
 		else
 			echo "departments: [$n]"
 			echo "gateway: false"

@@ -34,7 +34,7 @@ gateway: true
 listen: ":8080"
 tls: { cert: /etc/hospital/tls/server.pem, key: /etc/hospital/tls/server-key.pem }
 data: /var/lib/hospital
-network: /etc/hospital/network.yaml    # Nebula: not read yet
+network: /etc/hospital/network.yaml
 YML
 done
 
@@ -77,6 +77,23 @@ for H in A B C; do
 	hospital directory import -data "/w/data-$H" -file /w/network.signed -fingerprint "$fp" >/dev/null
 	hospital directory nebula-ca -data "/w/data-$H" >"generated/$H/trusted.crt"
 done
+
+# Each gateway gets its own hospital's key and the signed list, in its volume.
+for H in A B C; do
+	h=$(echo "$H" | tr ABC abc)
+	volume=hospital-$h-gateway
+	podman volume exists "$volume" || podman volume create "$volume" >/dev/null
+	podman run --rm --user 0 --security-opt label=disable -v "$volume:/data" -v "$here/generated:/src:ro" "$HELPER" sh -euc "
+		cp /src/$H.key /data/hospital.key
+		cp /src/network.signed /data/incoming.signed
+		chmod 600 /data/hospital.key
+		chown 65532:65532 /data /data/hospital.key /data/incoming.signed"
+	podman run --rm -v "$volume:/var/lib/hospital" "$IMAGE" directory import \
+		-data /var/lib/hospital -file /var/lib/hospital/incoming.signed -fingerprint "$fp" >/dev/null
+	echo "key: /var/lib/hospital/hospital.key" >"generated/$h-network.yaml"
+done
+# A's departments are on other machines: they reach the gateway inside A only.
+echo "departments_listen: 10.89.45.250:8443" >>generated/a-network.yaml
 
 # A test member that is not a hospital, for check_firewall.sh. A sponsors it.
 if [ ! -f generated/pharmacy/host.crt ]; then
