@@ -138,6 +138,11 @@ flowchart TB
 - **Network:** Nebula. Each hospital runs **its own certificate authority**, and
   every node trusts all three. The CA key is used only to sign, never at
   runtime.
+- One network, `10.42.0.0/16`. A partner laboratory or clinic has no authority
+  of its own: the hospital that sponsors it signs its certificate (#4).
+- **Identity:** a caller is identified by its keys in the signed list, with
+  mutual TLS inside Nebula (#7). Never by its Nebula address: any of the
+  authorities can issue any address (#3).
 - Two lighthouses plus fixed addresses (#5).
 - Deny by default: hospitals reach port 8443 only (#6).
 - The Nebula certificate admits a machine to the network. It gives **no access
@@ -348,10 +353,10 @@ scan (#44) on the first day.
 
 ### Not yet checked
 
-7. Can a per-hospital Nebula authority be restricted to its own address range?
-   `nebula-cert ca -networks` exists, enforcement is untested (#4). #7 relies
-   on addresses to identify callers.
-8. Which hospital's authority signs a partner laboratory or clinic?
+7. Answered: a per-hospital Nebula authority cannot be restricted to its own
+   address range without cutting hospitals off (#3). Section 5 says how
+   callers are identified instead.
+8. Answered: the sponsoring hospital's authority signs a partner (#4).
 9. Does the QR code scan from real paper? **Test on the first day.**
 
 ### For the team and organizers

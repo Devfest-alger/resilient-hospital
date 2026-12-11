@@ -51,8 +51,20 @@ podman compose start a-gateway a-pharmacy
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
 
+## Joining the network
+
+```mermaid
+flowchart LR
+    CA["Each hospital's own<br/>Nebula authority"] -->|signs its machines<br/>and its partners| M[Member machine]
+    L["Signed list<br/>2 of 3 founders"] -->|trusted authorities| N["Nebula<br/>may it connect?"]
+    L -->|keys| T["Mutual TLS inside Nebula (#7)<br/>who is it?"]
+    M --> N --> T
+```
+
+How to enrol a hospital or a partner: [docs/enrolment.md](docs/enrolment.md).
+
 ## Milestones
 
 1. **Core 1: hospitals talk over Nebula.** Three hospitals exchange a message and recover from an outage.
 2. **Core 2: secure exchange.** Records are sealed, access is checked, attacks fail.
-3. **Hardening.** Key recovery and rotation, quotas, mutual TLS inside Nebula.
+3. **Hardening.** Key recovery and rotation, quotas.

@@ -116,3 +116,27 @@ func TestDirectoryUnknownCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectoryPrintsTheNebulaAuthorities(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	if err := os.WriteFile(at("ca.crt"), []byte(nebulaCA), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for _, name := range []string{"A", "B", "C"} {
+		keys[name] = must(t, "keygen", "-name", name, "-out", dir)
+	}
+	list, data := at("list.signed"), at("node-a")
+	must(t, "create", "-draft", draft(t, dir, "1", keys), "-out", list)
+	if _, err := dirCmd(t, "nebula-ca", "-data", data); err == nil {
+		t.Fatal("authorities given by a node with no accepted list")
+	}
+	must(t, "sign", "-file", list, "-key", at("A.key"))
+	must(t, "sign", "-file", list, "-key", at("B.key"))
+	fp := regexp.MustCompile(`fingerprint: ([0-9a-f]{64})`).FindStringSubmatch(must(t, "show", "-file", list))
+	must(t, "import", "-data", data, "-file", list, "-fingerprint", fp[1])
+	if got := must(t, "nebula-ca", "-data", data); got != strings.Repeat(nebulaCA, 3) {
+		t.Fatalf("got %q", got)
+	}
+}
