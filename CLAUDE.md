@@ -10,8 +10,8 @@ What to build lives in `Devfest-alger/hospital-specifications`. This repository 
    Tracks: `network`, `security`, `hospital`, `experience`. Example: `network/4-nebula-ca`.
 3. **Never commit or push to `main`.**
 4. **One pull request per branch**, with `Closes #<issue>` in its body. Do not mix issues.
-5. **A teammate who did not write it reviews it.** Claude's own review does not count.
-6. **Only a human merges**, after review and green checks. Squash merge, then delete the branch.
+5. **The author may review their own pull request.** Claude's own review does not count.
+6. **Only a human merges**, after review and green checks. The author may merge it themselves. Squash merge, then delete the branch.
 
 Claude must never push to `main`, merge or approve a pull request, or force-push a shared branch.
 
