@@ -34,6 +34,16 @@ type Config struct {
 	Data        string             `yaml:"data"`
 	Siblings    map[string]Sibling `yaml:"siblings"`
 	Network     string             `yaml:"network"`
+	// TLS makes the screens HTTPS. Without it only a loopback address is allowed.
+	TLS *TLSFiles `yaml:"tls"`
+	// RedirectListen is a plain HTTP port that only redirects to HTTPS.
+	RedirectListen string `yaml:"redirect_listen"`
+}
+
+// TLSFiles are the node's certificate and key, made by `hospital https init`.
+type TLSFiles struct {
+	Cert string `yaml:"cert"`
+	Key  string `yaml:"key"`
 }
 
 // Sibling is another node of the same hospital.
@@ -88,6 +98,16 @@ func (c *Config) validate() error {
 		bad("listen: required, for example \":8080\"")
 	} else if _, port, err := net.SplitHostPort(c.Listen); err != nil || !validPort(port) {
 		bad("listen: %q must be host:port with a port from 1 to 65535", c.Listen)
+	}
+	if c.TLS != nil && (strings.TrimSpace(c.TLS.Cert) == "" || strings.TrimSpace(c.TLS.Key) == "") {
+		bad("tls: both cert and key are required")
+	}
+	if c.RedirectListen != "" {
+		if c.TLS == nil {
+			bad("redirect_listen: needs tls, because it only redirects to HTTPS")
+		} else if _, port, err := net.SplitHostPort(c.RedirectListen); err != nil || !validPort(port) {
+			bad("redirect_listen: %q must be host:port with a port from 1 to 65535", c.RedirectListen)
+		}
 	}
 	if strings.TrimSpace(c.Data) == "" {
 		bad("data: required, the folder for this node's data")

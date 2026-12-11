@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
+	"github.com/Devfest-alger/resilient-hospital/internal/lanhttps"
 )
 
 func main() {
@@ -24,6 +26,8 @@ func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "directory" {
 		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "https" {
+		err = runHTTPS(os.Args[2:], os.Stdout, os.Stderr)
 	} else {
 		err = run(ctx, os.Args[1:], os.Stderr)
 	}
@@ -49,17 +53,54 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 
+	// Deny by default: plain HTTP is for this machine only.
+	if cfg.TLS == nil && !isLoopback(cfg.Listen) {
+		return fmt.Errorf("listen %q is not a loopback address, so tls is required", cfg.Listen)
+	}
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
-	slog.New(slog.NewTextHandler(stderr, nil)).Info("started", "hospital", cfg.Hospital, "listen", ln.Addr().String())
-	return serve(ctx, ln)
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	if cfg.TLS == nil {
+		logger.Info("started", "hospital", cfg.Hospital, "listen", ln.Addr().String(), "tls", false)
+		return serve(ctx, ln, routes())
+	}
+	tlsCfg, err := lanhttps.TLSConfig(cfg.TLS.Cert, cfg.TLS.Key)
+	if err != nil {
+		ln.Close()
+		return fmt.Errorf("tls: %w", err)
+	}
+	if cfg.RedirectListen != "" {
+		rln, err := net.Listen("tcp", cfg.RedirectListen)
+		if err != nil {
+			ln.Close()
+			return err
+		}
+		_, port, _ := net.SplitHostPort(ln.Addr().String())
+		go serve(ctx, rln, lanhttps.Redirect(port))
+	}
+	logger.Info("started", "hospital", cfg.Hospital, "listen", ln.Addr().String(), "tls", true)
+	return serve(ctx, tls.NewListener(ln, tlsCfg), lanhttps.Secure(routes()))
 }
 
-func serve(ctx context.Context, ln net.Listener) error {
+// isLoopback reports whether addr is a host:port on this machine only. An empty
+// host (":8080") listens on every interface, so it is not.
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func serve(ctx context.Context, ln net.Listener, handler http.Handler) error {
 	srv := &http.Server{
-		Handler:           routes(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
