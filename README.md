@@ -114,6 +114,10 @@ demo with `./demo/network/check_shared.sh`.
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 
+`hospital audit check -config <file>` also compares the audit with the last
+checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
+on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
+
 A courier bundle is a set of sealed entries signed by the sending hospital, which
 a device can carry without reading or changing it. On arrival it is checked and
 held for a person: see [docs/courier.md](docs/courier.md).

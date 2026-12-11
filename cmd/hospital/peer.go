@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -43,6 +44,7 @@ type networkFile struct {
 // gatewayNetwork is what a gateway needs to talk to other hospitals.
 type gatewayNetwork struct {
 	peer        *peer.Peer
+	sealing     hpke.PrivateKey
 	list        func() (*directory.List, error)
 	address     string // this hospital's own, from the signed list
 	departments string
@@ -81,6 +83,10 @@ func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
 	if name != c.Hospital {
 		return nil, fmt.Errorf("the signed list does not give this key to hospital %s: %s is %s's", c.Hospital, f.Key, name)
 	}
+	sealing, err := readSealingKey(f.Key)
+	if err != nil {
+		return nil, err
+	}
 	stored := filepath.Join(c.Data, storedDirectory)
 	list := func() (*directory.List, error) {
 		raw, err := os.ReadFile(stored)
@@ -98,7 +104,7 @@ func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
 		return nil, err
 	}
 	me, _ := l.Member(c.Hospital) // peer.New found it
-	g := &gatewayNetwork{peer: p, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port), keyFile: f.Key, signing: key}
+	g := &gatewayNetwork{peer: p, sealing: sealing, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port), keyFile: f.Key, signing: key}
 	if f.NINKey != "" {
 		if g.ninKey, err = base64.StdEncoding.DecodeString(f.NINKey); err != nil || len(g.ninKey) < 32 {
 			return nil, fmt.Errorf("network file %s: nin_key: 32 bytes or more, in base64", c.Network)

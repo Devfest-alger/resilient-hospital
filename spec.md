@@ -173,6 +173,12 @@ flowchart TB
   receiver. A hospital that is down is tried again after 1, 2, 4 seconds, up to
   30 s apart. The receiver stores each message once, by sender and ID, and
   names the sender from the key, never from the message (`docs/messages.md`).
+- **Audit checkpoints (#52):** each gateway agrees on the line count and last
+  fingerprint of its own audit every 10 minutes, as an ordinary entry that the
+  other two store but cannot read. A rewritten audit differs from its last
+  checkpoint and the check names the line. Lines written after the last
+  checkpoint can still be cut, and only the gateway's audit is covered, not the
+  departments' (`docs/audit-checkpoints.md`).
 - **Courier bundle (#111):** a bundle of sealed entries signed by the sending
   hospital, to carry on a device that cannot read or change it. On arrival, in
   this order: size, signature by a hospital in the signed list, expiry, replay,

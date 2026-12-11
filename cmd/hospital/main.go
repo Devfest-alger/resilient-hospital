@@ -9,7 +9,8 @@
 //	hospital peers ...           which hospitals can be reached, and messages waiting
 //	hospital agree ...           see what the hospitals agreed on
 //	hospital https init ...      make the certificates for the screens
-//	hospital audit check ...     verify the audit chain
+//	hospital audit check ...     verify the audit chain, and its agreed checkpoint
+//	hospital audit checkpoint ... agree on the audit's latest fingerprint
 //	hospital staff init ...      create the first administrator
 //	hospital backup ...          save and restore a node's data, encrypted
 //	hospital demo seed ...       load the invented story into a running hospital
@@ -178,11 +179,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if peers != nil {
 		// Opened before the peer port, which then serves it too.
 		if agreement != nil {
+			// The gateway's own audit: it records what crosses to other
+			// hospitals. Departments keep theirs (#52, docs/audit-checkpoints.md).
+			auditRoutes(cfg.Hospital, peers, agreement, n.Audit)
 			wg.Go(func() {
 				if err := agreement.Run(ctx); err != nil {
 					logger.Error("agreement stopped", "error", err)
 				}
 			})
+			wg.Go(func() { proposeCheckpoints(ctx, agreement, peers, n.Audit, logger) })
 		}
 		// Also before the peer port opens: messages to and from other
 		// hospitals, which wait in the outbox while one is down (#8).
