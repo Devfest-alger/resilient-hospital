@@ -86,6 +86,9 @@ func (l *ledger) Propose(ctx context.Context, raw []byte) (uint64, error) {
 	if l.down.Load() {
 		return 0, errors.New("cut off")
 	}
+	if len(raw) == 0 || len(raw) > agree.MaxEntry {
+		return 0, agree.ErrEntry // as agree.Propose
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	// The same bytes again: the same position, as agree does (#39).

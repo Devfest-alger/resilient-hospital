@@ -293,6 +293,11 @@ func (f *Files) Settle(ctx context.Context, file, author, text string, details a
 	if !slices.ContainsFunc(all, func(e Entry) bool { return e.Type == "summary" && e.State == "disputed" }) {
 		return Result{}, fmt.Errorf("%w: nothing to settle in this file", ErrInvalid)
 	}
+	// A summary still waiting may be a settle: a second one would make two
+	// summaries current.
+	if slices.ContainsFunc(all, func(e Entry) bool { return e.Type == "summary" && e.Label == Waiting }) {
+		return Result{}, fmt.Errorf("%w: a summary of this file is still waiting to be agreed", ErrInvalid)
+	}
 	return f.Share(ctx, file, author, "summary", text, details, replaces)
 }
 
@@ -321,6 +326,20 @@ func Allergies(all []Entry) []Allergy {
 		}
 	}
 	return out
+}
+
+// refusedOpening reports whether this hospital opened file and the others
+// refused that opening, so the file exists for nobody.
+func (f *Files) refusedOpening(ctx context.Context, file string) bool {
+	m, err := f.members()
+	if err != nil {
+		return false
+	}
+	all, err := f.entries(ctx, m, file)
+	if err != nil || len(all) == 0 {
+		return false
+	}
+	return all[0].Hospital == f.keys.Hospital && all[0].Answer == rules.Rejected && accessOf(all) == nil
 }
 
 // Find gives the file of a NIN, if a hospital opened one with it.
@@ -389,9 +408,13 @@ func (f *Files) entries(ctx context.Context, m Members, file string) ([]Entry, e
 		return nil, err
 	}
 	for _, a := range queued {
-		if v, err := envelope.Verify(a.Bytes, m); err == nil {
-			found = append(found, agreed{a, v})
+		v, err := envelope.Verify(a.Bytes, m)
+		// Agreed but not marked sent yet (or a crash between the two): the
+		// agreed one is already listed, and wins.
+		if err != nil || slices.ContainsFunc(found, func(x agreed) bool { return x.v.Header().EntryID == v.Header().EntryID }) {
+			continue
 		}
+		found = append(found, agreed{a, v})
 	}
 	open := func(v *envelope.Entry, keys map[string]envelope.EntryKey) (content, *envelope.EntryKey, bool) {
 		raw, key, err := v.Open(f.keys.Hospital, f.keys.Sealing, now)
