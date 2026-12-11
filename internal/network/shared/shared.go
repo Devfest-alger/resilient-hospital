@@ -40,9 +40,9 @@ import (
 var Shareable = []string{"summary", "lab", "imaging", "care_event", "transfer", "remark"}
 
 var (
-	ErrNoFile    = errors.New("no shared file")
-	ErrNoAccess  = errors.New("this hospital has no access to the file")
-	ErrInvalid   = errors.New("invalid")
+	ErrNoFile   = errors.New("no shared file")
+	ErrNoAccess = errors.New("this hospital has no access to the file")
+	ErrInvalid  = errors.New("invalid")
 )
 
 // Ledger is the agreed list of entries: the agreement between hospitals.
