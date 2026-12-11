@@ -47,6 +47,10 @@ podman compose start a-gateway a-pharmacy
 - The gateway keeps a copy of every event. A department machine that lost its
   disk starts again with the same key and recovers its events from the gateway.
 
+## Signed list of hospitals
+
+Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
+
 ## Milestones
 
 1. **Core 1: hospitals talk over Nebula.** Three hospitals exchange a message and recover from an outage.

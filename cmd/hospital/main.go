@@ -2,6 +2,7 @@
 //
 //	hospital -config <file>      run the node
 //	hospital keygen -dir <dir>   make the node's key and print its fingerprint
+//	hospital directory ...       handle the signed list of hospitals
 package main
 
 import (
@@ -28,7 +29,13 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+	var err error
+	if len(os.Args) > 1 && os.Args[1] == "directory" {
+		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
+	} else {
+		err = run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	}
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "hospital:", err)
 		os.Exit(1)
 	}
@@ -39,7 +46,7 @@ const usage = "usage: hospital -config <file> | hospital keygen -dir <dir>"
 // run starts the node and serves until ctx ends.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 && args[0] == "keygen" {
-		return keygen(args[1:], stdout, stderr)
+		return nodeKeygen(args[1:], stdout, stderr)
 	}
 	flags := flag.NewFlagSet("hospital", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -92,9 +99,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	return err
 }
 
-// keygen makes the node's key in dir, unless it exists, and prints its
-// fingerprint for the other nodes' configuration.
-func keygen(args []string, stdout, stderr io.Writer) error {
+// nodeKeygen makes the node's TLS key in dir, unless it exists, and prints
+// its fingerprint for the other nodes' configuration. It is not the
+// hospital's signing key: that one is "hospital directory keygen".
+func nodeKeygen(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("hospital keygen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	dir := flags.String("dir", "", "the node's data folder (required)")
