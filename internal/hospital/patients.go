@@ -502,6 +502,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	s.careRoutes(mux)
 	s.stockRoutes(mux)
 	s.labRoutes(mux)
+	s.pharmacyRoutes(mux)
 	mux.Handle("GET /api/patients", s.staff.Require(staff.ReadIdentity, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		found, err := s.Search(r.Context(), r.URL.Query().Get("q"))
 		if err != nil {

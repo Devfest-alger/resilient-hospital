@@ -140,6 +140,8 @@ Urgent arrival, emergency cupboard and birth: [docs/care.md](docs/care.md).
 
 Laboratory: specimens, and results verified by a second person: [docs/laboratory.md](docs/laboratory.md).
 
+Pharmacy: dispensing and refilling cupboards: [docs/pharmacy.md](docs/pharmacy.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).

@@ -165,6 +165,9 @@ func (s *Service) Correct(ctx context.Context, by, loc string, l StockLine, delt
 	if n+delta < 0 {
 		return StockLine{}, invalid("only %d in this batch", n)
 	}
+	if delta > 0 && l.Expiry < s.now().Format(time.DateOnly) {
+		return StockLine{}, invalid("this batch has expired")
+	}
 	if err := s.appendApply(ctx, tx, stockRecipients(loc, ""), by, stockCorrect, l.Medicine,
 		stockData{Department: loc, Location: loc, Medicine: l.Medicine, Batch: l.Batch, Expiry: l.Expiry, Delta: delta, Reason: reason}); err != nil {
 		return StockLine{}, err

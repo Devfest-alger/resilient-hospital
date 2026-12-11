@@ -90,6 +90,9 @@ type RequestIn struct {
 	To       string `json:"to,omitempty"`   // only for a handover
 	Priority string `json:"priority"`       // urgent or normal
 	Reason   string `json:"reason"`
+	// Medicine requests may name the medicine and how much (both or neither).
+	Medicine string `json:"medicine,omitempty"`
+	Quantity int    `json:"quantity,omitempty"`
 }
 
 // Request is one request as this node knows it.
@@ -121,6 +124,13 @@ type Request struct {
 	Specimen *Specimen  `json:"specimen,omitempty"`
 	Result   *LabResult `json:"result,omitempty"`
 
+	// Pharmacy: what was asked, how much was given ("3 of 4"), and the
+	// patient's allergies as this node knows them.
+	Medicine  string     `json:"medicine,omitempty"`
+	Quantity  int        `json:"quantity,omitempty"`
+	Dispensed *int       `json:"dispensed,omitempty"`
+	Allergies *Allergies `json:"allergies,omitempty"`
+
 	source string // feed and number of the created event
 	seq    int64
 }
@@ -134,12 +144,16 @@ type requestData struct {
 	To       string `json:"to,omitempty"`
 	Priority string `json:"priority,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	Medicine string `json:"medicine,omitempty"`
+	Quantity int    `json:"quantity,omitempty"`
 	// step only:
 	Step string `json:"step,omitempty"`
 	// lab steps: the specimen with collected, the verified values with
 	// released. Nothing else carries them.
 	Specimen *Specimen  `json:"specimen,omitempty"`
 	Result   *LabResult `json:"result,omitempty"`
+	// medicine: how much was given, with the dispensed step.
+	Dispensed int `json:"dispensed,omitempty"`
 }
 
 func cleanText(s string, max int) (string, bool) {
@@ -163,6 +177,13 @@ func (in RequestIn) check() (RequestIn, error) {
 		}
 		in.To = k.to
 	}
+	switch {
+	case in.Medicine == "" && in.Quantity == 0:
+	case in.Kind != "medicine":
+		return in, invalid("only a medicine request names a medicine")
+	case !medicineName.MatchString(in.Medicine) || in.Quantity < 1 || in.Quantity > maxQuantity:
+		return in, invalid("name the medicine and a quantity of 1 to %d", maxQuantity)
+	}
 	if in.Priority != "urgent" && in.Priority != "normal" {
 		return in, invalid("priority is urgent or normal")
 	}
@@ -184,7 +205,8 @@ func (s *Service) Send(ctx context.Context, by string, in RequestIn) (Request, e
 		return Request{}, err
 	}
 	id := "R" + ulid.Make().String()
-	d := requestData{Department: in.From, Patient: in.Patient, Kind: in.Kind, To: in.To, Priority: in.Priority, Reason: in.Reason}
+	d := requestData{Department: in.From, Patient: in.Patient, Kind: in.Kind, To: in.To, Priority: in.Priority, Reason: in.Reason,
+		Medicine: in.Medicine, Quantity: in.Quantity}
 	if _, err := s.writeTo(ctx, recipientsOf(in.Kind, in.From, in.To), by, reqCreated, id, d, func(tx *sql.Tx) error {
 		_, err := s.patient(ctx, tx, in.Patient)
 		return err
@@ -219,7 +241,7 @@ func (s *Service) Act(ctx context.Context, by, id string, a Action, step, reason
 	}
 	d := requestData{Step: step, Reason: reason}
 	return s.work(ctx, by, id, typ, &d, func(_ *sql.Tx, r Request) error {
-		if typ == reqStep && dataStep(r.Kind, step) {
+		if typ == reqStep && dataStep(r, step) {
 			return invalid("the %s step has its own call", step)
 		}
 		return nil
@@ -317,7 +339,7 @@ func recipientsOf(kind, from, to string) []string {
 // Everyone runs the same rules, so everyone reaches the same state.
 func next(r Request, typ string, d requestData) (Request, bool) {
 	step := d.Step
-	if typ != reqStep && (d.Specimen != nil || d.Result != nil) {
+	if typ != reqStep && (d.Specimen != nil || d.Result != nil || d.Dispensed != 0) {
 		return r, false
 	}
 	switch {
@@ -430,12 +452,13 @@ func rebuild(ctx context.Context, tx *sql.Tx, id string) (Request, bool, error) 
 		return Request{}, false, nil
 	}
 	c := all[i]
-	in, err := (RequestIn{Patient: c.d.Patient, Kind: c.d.Kind, From: c.dept, To: c.d.To, Priority: c.d.Priority, Reason: c.d.Reason}).check()
+	in, err := (RequestIn{Patient: c.d.Patient, Kind: c.d.Kind, From: c.dept, To: c.d.To, Priority: c.d.Priority, Reason: c.d.Reason,
+		Medicine: c.d.Medicine, Quantity: c.d.Quantity}).check()
 	if err != nil || in.Patient == "" {
 		return Request{}, false, nil // a bad request is never shown
 	}
 	r := Request{ID: id, Patient: in.Patient, Kind: in.Kind, From: in.From, To: in.To, Priority: in.Priority, Reason: in.Reason,
-		CreatedAt: c.at, CreatedBy: c.by, State: Requested, source: c.source, seq: c.seq}
+		Medicine: in.Medicine, Quantity: in.Quantity, CreatedAt: c.at, CreatedBy: c.by, State: Requested, source: c.source, seq: c.seq}
 	for _, e := range all {
 		switch {
 		case e.typ == reqCancelAsked && e.dept == r.From:
@@ -452,6 +475,10 @@ func rebuild(ctx context.Context, tx *sql.Tx, id string) (Request, bool, error) 
 			}
 			if e.d.Result != nil {
 				r.Result = e.d.Result
+			}
+			if e.d.Dispensed != 0 {
+				given := e.d.Dispensed
+				r.Dispensed = &given
 			}
 			if e.by != "system" {
 				r.WorkerBy, r.WorkerAt = e.by, e.at
@@ -490,18 +517,21 @@ func scanRequest(row interface{ Scan(...any) error }) (Request, error) {
 	if err := json.Unmarshal([]byte(extra), &x); err != nil {
 		return r, err
 	}
-	r.Specimen, r.Result = x.Specimen, x.Result
+	r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed = x.Specimen, x.Result, x.Medicine, x.Quantity, x.Dispensed
 	return r, nil
 }
 
 // requestDetails are the parts of a request that depend on its kind.
 type requestDetails struct {
-	Specimen *Specimen  `json:"specimen,omitempty"`
-	Result   *LabResult `json:"result,omitempty"`
+	Specimen  *Specimen  `json:"specimen,omitempty"`
+	Result    *LabResult `json:"result,omitempty"`
+	Medicine  string     `json:"medicine,omitempty"`
+	Quantity  int        `json:"quantity,omitempty"`
+	Dispensed *int       `json:"dispensed,omitempty"`
 }
 
 func details(r Request) string {
-	raw, _ := json.Marshal(requestDetails{r.Specimen, r.Result}) // plain structs: cannot fail
+	raw, _ := json.Marshal(requestDetails{r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed}) // plain structs: cannot fail
 	return string(raw)
 }
 
@@ -546,6 +576,13 @@ func (s *Service) follow(ctx context.Context, list []*Request) error {
 		r.CallThem = !r.Received && r.Priority == "urgent" && err == nil && now.Sub(at) >= callAfter
 		if r.CallThem {
 			r.Message = callThemAt
+		}
+		if r.Kind == "medicine" {
+			a, err := s.allergySummary(ctx, r.Patient)
+			if err != nil {
+				return err
+			}
+			r.Allergies = &a
 		}
 	}
 	return nil
