@@ -102,29 +102,6 @@ func (res LabResult) valid() bool {
 	return res.VerifiedBy != res.EnteredBy || res.OnePerson
 }
 
-// dataStep: a step that carries data, so it has its own call. A medicine
-// request that names its medicine is dispensed through Dispense.
-func dataStep(r Request, step string) bool {
-	return (r.Kind == "lab" && slices.Contains([]string{"collected", "entered", "released"}, step)) ||
-		(r.Kind == "medicine" && r.Medicine != "" && step == "dispensed")
-}
-
-// stepData checks the data a step carries: a specimen with collected, a
-// verified result with released, and nothing with any other step.
-func stepData(r Request, step string, d requestData) bool {
-	switch {
-	case r.Kind == "lab" && step == "collected":
-		return d.Specimen != nil && d.Specimen.valid() && d.Result == nil && d.Dispensed == 0
-	case r.Kind == "lab" && step == "released":
-		return d.Result != nil && d.Result.valid() && d.Specimen == nil && d.Dispensed == 0
-	case r.Kind == "medicine" && step == "dispensed" && r.Medicine != "":
-		// Between one unit and what was asked.
-		return d.Dispensed >= 1 && d.Dispensed <= r.Quantity && d.Specimen == nil && d.Result == nil
-	default:
-		return d.Specimen == nil && d.Result == nil && d.Dispensed == 0
-	}
-}
-
 // rejectable: a lab specimen may be rejected until a result is entered.
 func rejectable(r Request) bool {
 	if r.Kind != "lab" {

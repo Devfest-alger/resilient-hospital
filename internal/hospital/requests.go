@@ -131,6 +131,11 @@ type Request struct {
 	Dispensed *int       `json:"dispensed,omitempty"`
 	Allergies *Allergies `json:"allergies,omitempty"`
 
+	// Imaging and surgery: the room and time. Imaging: the report once
+	// released (never before).
+	Slot   *Slot          `json:"slot,omitempty"`
+	Report *ImagingReport `json:"report,omitempty"`
+
 	source string // feed and number of the created event
 	seq    int64
 }
@@ -154,6 +159,10 @@ type requestData struct {
 	Result   *LabResult `json:"result,omitempty"`
 	// medicine: how much was given, with the dispensed step.
 	Dispensed int `json:"dispensed,omitempty"`
+	// imaging and surgery: the room and time, with scheduled.
+	Slot *Slot `json:"slot,omitempty"`
+	// imaging: the report, with released.
+	Report *ImagingReport `json:"report,omitempty"`
 }
 
 func cleanText(s string, max int) (string, bool) {
@@ -339,7 +348,7 @@ func recipientsOf(kind, from, to string) []string {
 // Everyone runs the same rules, so everyone reaches the same state.
 func next(r Request, typ string, d requestData) (Request, bool) {
 	step := d.Step
-	if typ != reqStep && (d.Specimen != nil || d.Result != nil || d.Dispensed != 0) {
+	if typ != reqStep && d.carried() != "" {
 		return r, false
 	}
 	switch {
@@ -476,6 +485,12 @@ func rebuild(ctx context.Context, tx *sql.Tx, id string) (Request, bool, error) 
 			if e.d.Result != nil {
 				r.Result = e.d.Result
 			}
+			if e.d.Slot != nil {
+				r.Slot = e.d.Slot
+			}
+			if e.d.Report != nil {
+				r.Report = e.d.Report
+			}
 			if e.d.Dispensed != 0 {
 				given := e.d.Dispensed
 				r.Dispensed = &given
@@ -518,20 +533,23 @@ func scanRequest(row interface{ Scan(...any) error }) (Request, error) {
 		return r, err
 	}
 	r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed = x.Specimen, x.Result, x.Medicine, x.Quantity, x.Dispensed
+	r.Slot, r.Report = x.Slot, x.Report
 	return r, nil
 }
 
 // requestDetails are the parts of a request that depend on its kind.
 type requestDetails struct {
-	Specimen  *Specimen  `json:"specimen,omitempty"`
-	Result    *LabResult `json:"result,omitempty"`
-	Medicine  string     `json:"medicine,omitempty"`
-	Quantity  int        `json:"quantity,omitempty"`
-	Dispensed *int       `json:"dispensed,omitempty"`
+	Specimen  *Specimen      `json:"specimen,omitempty"`
+	Result    *LabResult     `json:"result,omitempty"`
+	Medicine  string         `json:"medicine,omitempty"`
+	Quantity  int            `json:"quantity,omitempty"`
+	Dispensed *int           `json:"dispensed,omitempty"`
+	Slot      *Slot          `json:"slot,omitempty"`
+	Report    *ImagingReport `json:"report,omitempty"`
 }
 
 func details(r Request) string {
-	raw, _ := json.Marshal(requestDetails{r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed}) // plain structs: cannot fail
+	raw, _ := json.Marshal(requestDetails{r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed, r.Slot, r.Report}) // plain structs: cannot fail
 	return string(raw)
 }
 
