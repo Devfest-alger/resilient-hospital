@@ -1,0 +1,297 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
+)
+
+const directoryUsage = `usage:
+  hospital directory keygen -name <hospital> -out <folder>
+  hospital directory create -draft <draft.yaml> -out <file>
+  hospital directory show   -file <file>
+  hospital directory sign   -file <file> -key <hospital.key>
+  hospital directory import -data <folder> -file <file> [-fingerprint <hex>]`
+
+// storedDirectory is the accepted list inside a node's data folder. Copy it to
+// export it.
+const storedDirectory = "directory.signed"
+
+// keyFile is a hospital's private keys. It never leaves the hospital.
+type keyFile struct {
+	Name       string `yaml:"name"`
+	SigningKey string `yaml:"private_signing_seed"`
+	SealingKey string `yaml:"private_sealing_key"`
+}
+
+// runDirectory handles the signed list of members, offline, through files.
+func runDirectory(args []string, out, stderr io.Writer) error {
+	if len(args) == 0 {
+		return errors.New(directoryUsage)
+	}
+	flags := flag.NewFlagSet("hospital directory "+args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	name := flags.String("name", "", "hospital name")
+	outPath := flags.String("out", "", "output")
+	draftPath := flags.String("draft", "", "YAML draft")
+	file := flags.String("file", "", "list file")
+	keyPath := flags.String("key", "", "private key file")
+	data := flags.String("data", "", "the node's data folder")
+	fingerprint := flags.String("fingerprint", "", "checked by a person, for the first list only")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	need := func(values ...string) error {
+		for _, v := range values {
+			if v == "" {
+				return errors.New(directoryUsage)
+			}
+		}
+		if flags.NArg() > 0 {
+			return errors.New(directoryUsage)
+		}
+		return nil
+	}
+
+	switch args[0] {
+	case "keygen":
+		if err := need(*name, *outPath); err != nil {
+			return err
+		}
+		return keygen(*name, *outPath, out)
+	case "create":
+		if err := need(*draftPath, *outPath); err != nil {
+			return err
+		}
+		return create(*draftPath, *outPath, out)
+	case "show":
+		if err := need(*file); err != nil {
+			return err
+		}
+		return show(*file, out)
+	case "sign":
+		if err := need(*file, *keyPath); err != nil {
+			return err
+		}
+		return sign(*file, *keyPath, out)
+	case "import":
+		if err := need(*data, *file); err != nil {
+			return err
+		}
+		return importList(*data, *file, *fingerprint, out)
+	default:
+		return errors.New(directoryUsage)
+	}
+}
+
+func keygen(name, folder string, out io.Writer) error {
+	if name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+		return fmt.Errorf("%q is not a hospital name", name)
+	}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	sealing, err := envelope.KEM().GenerateKey()
+	if err != nil {
+		return err
+	}
+	secret, err := sealing.Bytes()
+	if err != nil {
+		return err
+	}
+	b64 := base64.StdEncoding.EncodeToString
+	text, err := yaml.Marshal(keyFile{name, b64(private.Seed()), b64(secret)})
+	if err != nil {
+		return err
+	}
+	// O_EXCL: losing a key by running this twice must be impossible.
+	f, err := os.OpenFile(filepath.Join(folder, name+".key"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(text)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	// Only the public half is printed, ready to paste into a draft.
+	_, err = fmt.Fprintf(out, "signing_key: %s\nsealing_key: %s\n", b64(public), b64(sealing.PublicKey().Bytes()))
+	return err
+}
+
+type draftFile struct {
+	Version  uint64   `yaml:"version"`
+	Founders []string `yaml:"founders"`
+	Members  []struct {
+		Name         string `yaml:"name"`
+		Type         string `yaml:"type"`
+		Address      string `yaml:"address"`
+		Range        string `yaml:"range"`
+		NebulaCAFile string `yaml:"nebula_ca_file"` // relative to the draft
+		SigningKey   string `yaml:"signing_key"`
+		SealingKey   string `yaml:"sealing_key"`
+	} `yaml:"members"`
+}
+
+func create(draftPath, outPath string, out io.Writer) error {
+	raw, err := os.ReadFile(draftPath)
+	if err != nil {
+		return err
+	}
+	var d draftFile
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&d); err != nil {
+		return fmt.Errorf("draft %s: %w", draftPath, err)
+	}
+	c := directory.Content{Version: d.Version, Founders: d.Founders}
+	for _, m := range d.Members {
+		member := directory.Member{Name: m.Name, Type: m.Type}
+		if member.Address, err = netip.ParseAddr(m.Address); err != nil {
+			return fmt.Errorf("%s: address: %w", m.Name, err)
+		}
+		if member.Range, err = netip.ParsePrefix(m.Range); err != nil {
+			return fmt.Errorf("%s: range: %w", m.Name, err)
+		}
+		if m.NebulaCAFile != "" {
+			ca, err := os.ReadFile(filepath.Join(filepath.Dir(draftPath), m.NebulaCAFile))
+			if err != nil {
+				return fmt.Errorf("%s: %w", m.Name, err)
+			}
+			member.NebulaCA = string(ca)
+		}
+		if member.SigningKey, err = base64.StdEncoding.DecodeString(m.SigningKey); err != nil {
+			return fmt.Errorf("%s: signing_key: %w", m.Name, err)
+		}
+		if member.SealingKey, err = base64.StdEncoding.DecodeString(m.SealingKey); err != nil {
+			return fmt.Errorf("%s: sealing_key: %w", m.Name, err)
+		}
+		c.Members = append(c.Members, member)
+	}
+	list, err := directory.New(c)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(outPath, list); err != nil {
+		return err
+	}
+	return show(outPath, out)
+}
+
+// show prints what a file says, so people can read it before signing.
+func show(file string, out io.Writer) error {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	c, signers, err := directory.Inspect(raw)
+	if err != nil {
+		return err
+	}
+	fp, err := directory.Fingerprint(raw)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "version: %d\nfingerprint: %s\nfounders: %s\nsignatures claimed by: %s\n",
+		c.Version, fp, strings.Join(c.Founders, ", "), strings.Join(signers, ", "))
+	for _, m := range c.Members {
+		fmt.Fprintf(out, "  %s  %s  %s  signing_key %s\n", m.Name, m.Type, m.Address, base64.StdEncoding.EncodeToString(m.SigningKey))
+	}
+	return nil
+}
+
+func sign(file, keyPath string, out io.Writer) error {
+	text, err := os.ReadFile(keyPath)
+	if err != nil {
+		return err
+	}
+	var k keyFile
+	if err := yaml.Unmarshal(text, &k); err != nil {
+		return fmt.Errorf("key file %s is not readable", keyPath) // never echo its content
+	}
+	seed, err := base64.StdEncoding.DecodeString(k.SigningKey)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return fmt.Errorf("key file %s holds no signing key", keyPath)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	signed, err := directory.Sign(raw, k.Name, ed25519.NewKeyFromSeed(seed))
+	if err != nil {
+		return err
+	}
+	if err := writeFile(file, signed); err != nil {
+		return err
+	}
+	return show(file, out)
+}
+
+func importList(data, file, fingerprint string, out io.Writer) error {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	stored := filepath.Join(data, storedDirectory)
+	var next, current *directory.List
+	old, err := os.ReadFile(stored)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if fingerprint == "" {
+			return errors.New("this node has no list yet: check the fingerprint with the other hospitals, then pass -fingerprint")
+		}
+		next, err = directory.Found(raw, fingerprint)
+	case err != nil:
+		return err
+	default:
+		if current, err = directory.Load(old); err != nil {
+			return fmt.Errorf("stored list %s: %w", stored, err)
+		}
+		next, err = current.Update(raw)
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return err
+	}
+	if err := writeFile(stored, next.File()); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "accepted version %d\n", next.Version())
+	if current != nil {
+		if changed := directory.KeyChanges(current, next); len(changed) > 0 {
+			fmt.Fprintf(out, "keys changed: %s\n", strings.Join(changed, ", "))
+		}
+	}
+	return nil
+}
+
+// writeFile replaces a file in one step: a power cut leaves the old or the new.
+func writeFile(path string, content []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".directory-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // does nothing once renamed
+	_, err = f.Write(content)
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
