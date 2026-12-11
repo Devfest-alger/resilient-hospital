@@ -92,7 +92,22 @@ The round 5 sets built on referrals (Referral card, Receipt, Queue item, state g
 
 ## 6. Screen order
 
-Round 6 board: "Screens · round 6 · spec" (156:2445). Each screen is shown in the browser pane at 1366×768 next to its Figma frame, and needs a yes before the next one starts. One issue, one branch, one pull request each.
+The screens sit on Figma page 1:4, one section per flow, numbered left to right. Frame IDs below stay valid.
+
+| Section | Flow | Screens |
+|---|---|---|
+| 190:3947 | 01 Connexion | S1, S1b |
+| 190:3952 | 02 Arrivée et identité | S3, S18 |
+| 190:3957 | 03 Maternité | S4, S14, S12, S2a, S15a, S2d |
+| 190:3966 | 04 Laboratoire | S15b, S2b |
+| 190:3971 | 05 Pharmacie | S2c, S11 |
+| 190:3976 | 06 Radiologie | S16 |
+| 190:3980 | 07 Chirurgie et relève | S17, S13b |
+| 190:3985 | 08 Lits et sortie | S5, S13 |
+| 190:3990 | 09 Transfert | S6, S7a, S7b, S8 |
+| 190:3997 | 10 Réseau et administration | S9, S10a, S10b |
+
+Each screen is shown in the browser pane at 1366×768 next to its Figma frame, and needs a yes before the next one starts. One issue, one branch, one pull request each.
 
 | # | Issue | Screen | Figma | Data |
 |---|---|---|---|---|
