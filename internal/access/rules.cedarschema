@@ -24,3 +24,14 @@ action read appliesTo {
     permission?: Permission,    // present only if its signature is right
   },
 };
+
+// A short summary in an emergency, without permission.
+action emergency appliesTo {
+  principal: Member,
+  resource: File,
+  context: {
+    doctor: String,    // the doctor's name
+    role: String,      // as the requesting hospital states it
+    reason: String,
+  },
+};

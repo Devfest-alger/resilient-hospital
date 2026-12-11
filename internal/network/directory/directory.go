@@ -292,6 +292,18 @@ func (l *List) Member(name string) (Member, bool) {
 	return Member{}, false
 }
 
+// Hospitals names the listed hospitals, sorted.
+func (l *List) Hospitals() []string {
+	var names []string
+	for _, m := range l.content.Members {
+		if m.Type == "hospital" {
+			names = append(names, m.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // SigningKey gives the key of a listed hospital. Partners sign no shared entry.
 // It makes List an envelope.Directory.
 func (l *List) SigningKey(name string) (ed25519.PublicKey, bool) {

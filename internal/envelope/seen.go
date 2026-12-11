@@ -10,7 +10,14 @@ import (
 var ErrIDReused = errors.New("envelope: entry ID already used for another entry")
 
 // Seen remembers the entries already received. It lives in memory only: the
-// agreed log keeps them across a restart.
+// agreed log keeps them across a restart, and a replayed old entry is stopped
+// there, not here. It holds one hash per entry ID, so the caller creates one
+// per run and does not keep it for ever.
+//
+// Sealing is random, so sealing the same entry twice gives different bytes. A
+// sender that crashed before storing its entry must send the bytes it stored,
+// or give the retry a new entry ID. Sealing again under the old ID is refused
+// as ErrIDReused.
 type Seen struct {
 	mu   sync.Mutex
 	seen map[[2]string][sha256.Size]byte

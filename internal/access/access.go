@@ -64,7 +64,14 @@ func newChecker(self string, members func() *directory.List, log Auditor, text [
 // otherwise. Both are recorded first. If that fails, the answer is ErrDenied.
 func (c *Checker) Read(ctx context.Context, req Request) error {
 	refusal := c.check(req)
+	if err := c.record(ctx, "read", req, refusal); err != nil || refusal != nil {
+		return ErrDenied
+	}
+	return nil
+}
 
+// record writes the answer to a request in the audit log.
+func (c *Checker) record(ctx context.Context, action string, req Request, refusal error) error {
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {
 		reason = "no reason given"
@@ -73,7 +80,7 @@ func (c *Checker) Read(ctx context.Context, req Request) error {
 		Who:      field(req.Requester + "/" + req.Who),
 		Role:     field("remote: " + req.Role),
 		Patient:  field(req.FileID),
-		Action:   "read",
+		Action:   action,
 		Decision: audit.Allowed,
 		Reason:   field(reason),
 	}
@@ -84,38 +91,19 @@ func (c *Checker) Read(ctx context.Context, req Request) error {
 	} else {
 		record.Recipients = []string{field(req.Requester)}
 	}
-	if _, err := c.audit.Append(ctx, record); err != nil {
+	_, err := c.audit.Append(ctx, record)
+	if err != nil {
 		slog.Error("access: cannot record, so denied", "error", err)
-		return ErrDenied
 	}
-	if refusal != nil {
-		return ErrDenied
-	}
-	return nil
+	return err
 }
 
 // check returns why the request is refused, or nil.
 func (c *Checker) check(req Request) error {
-	if strings.TrimSpace(req.Who) == "" || strings.TrimSpace(req.Role) == "" || strings.TrimSpace(req.Reason) == "" {
-		return errors.New("no person, role or reason given")
+	list, entities, requester, file, err := c.identify(req)
+	if err != nil {
+		return err
 	}
-	if !fileID.MatchString(req.FileID) {
-		return errors.New("invalid file ID")
-	}
-	list := c.members()
-	if list == nil {
-		return errors.New("there is no list of members")
-	}
-	m, ok := list.Member(req.Requester)
-	if !ok {
-		return errors.New("the requester is not a listed member")
-	}
-
-	requester, file := memberUID(m.Name), fileUID(req.FileID)
-	entities := cedar.EntityMap{}
-	entities[requester] = cedar.Entity{UID: requester, Attributes: cedar.NewRecord(cedar.RecordMap{"type": cedar.String(m.Type)})}
-	entities[file] = cedar.Entity{UID: file, Attributes: cedar.NewRecord(cedar.RecordMap{"holder": memberUID(c.self)})}
-
 	facts := cedar.RecordMap{"now": cedar.Long(c.now().Unix())}
 	if len(req.Permission) > 0 {
 		pub, ok := list.SigningKey(c.self)
@@ -140,6 +128,31 @@ func (c *Checker) check(req Request) error {
 		Resource:  file,
 		Context:   cedar.NewRecord(facts),
 	})
+}
+
+// identify checks the form of a request, and looks up what the rules need to
+// know about the requester and the file.
+func (c *Checker) identify(req Request) (list *directory.List, entities cedar.EntityMap, requester, file cedar.EntityUID, err error) {
+	if strings.TrimSpace(req.Who) == "" || strings.TrimSpace(req.Role) == "" || strings.TrimSpace(req.Reason) == "" {
+		return nil, nil, requester, file, errors.New("no person, role or reason given")
+	}
+	if !fileID.MatchString(req.FileID) {
+		return nil, nil, requester, file, errors.New("invalid file ID")
+	}
+	list = c.members()
+	if list == nil {
+		return nil, nil, requester, file, errors.New("there is no list of members")
+	}
+	m, ok := list.Member(req.Requester)
+	if !ok {
+		return nil, nil, requester, file, errors.New("the requester is not a listed member")
+	}
+
+	requester, file = memberUID(m.Name), fileUID(req.FileID)
+	entities = cedar.EntityMap{}
+	entities[requester] = cedar.Entity{UID: requester, Attributes: cedar.NewRecord(cedar.RecordMap{"type": cedar.String(m.Type)})}
+	entities[file] = cedar.Entity{UID: file, Attributes: cedar.NewRecord(cedar.RecordMap{"holder": memberUID(c.self)})}
+	return list, entities, requester, file, nil
 }
 
 func memberUID(name string) cedar.EntityUID { return cedar.NewEntityUID("Member", cedar.String(name)) }
