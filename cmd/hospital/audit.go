@@ -116,7 +116,7 @@ func auditRoutes(hospital string, g *gatewayNetwork, agreement *agree.Agreement,
 		if !self(w, caller) {
 			return
 		}
-		res, err := agreement.CheckpointAudit(r.Context(), trail, g.signer, g.sealing, time.Now())
+		res, err := agreement.CheckpointAudit(r.Context(), trail, g.signing, g.sealing, time.Now())
 		reply(w, auditAnswer{Position: res.Position, Decision: res.Decision}, err)
 	})
 }
@@ -131,7 +131,7 @@ func proposeCheckpoints(ctx context.Context, agreement *agree.Agreement, g *gate
 			return
 		case <-time.After(checkpointEvery):
 		}
-		res, err := agreement.CheckpointAudit(ctx, trail, g.signer, g.sealing, time.Now())
+		res, err := agreement.CheckpointAudit(ctx, trail, g.signing, g.sealing, time.Now())
 		var broken *audit.BreakError
 		switch {
 		case errors.As(err, &broken):

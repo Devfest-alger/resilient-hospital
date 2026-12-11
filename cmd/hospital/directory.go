@@ -259,8 +259,8 @@ func readSigningKey(path string) (string, ed25519.PrivateKey, error) {
 	return k.Name, ed25519.NewKeyFromSeed(seed), nil
 }
 
-// readSealingKey reads the private sealing key from a hospital's key file. Its
-// errors never repeat the file's content.
+// readSealingKey reads the hospital's private sealing key: it opens what
+// other hospitals lock for it.
 func readSealingKey(path string) (hpke.PrivateKey, error) {
 	text, err := os.ReadFile(path)
 	if err != nil {

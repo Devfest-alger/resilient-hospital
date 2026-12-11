@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/hpke"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -35,16 +36,21 @@ type networkFile struct {
 	// DepartmentsListen is where the department nodes reach this gateway. It is
 	// needed when there are any: the port is also the one hospitals use.
 	DepartmentsListen string `yaml:"departments_listen"`
+	// NINKey is the key of the NIN code (#41), base64, the same in every
+	// hospital and secret to them. Without it, no shared file.
+	NINKey string `yaml:"nin_key"`
 }
 
 // gatewayNetwork is what a gateway needs to talk to other hospitals.
 type gatewayNetwork struct {
 	peer        *peer.Peer
-	signer      ed25519.PrivateKey // this hospital's, from its key file
 	sealing     hpke.PrivateKey
 	list        func() (*directory.List, error)
 	address     string // this hospital's own, from the signed list
 	departments string
+	keyFile     string
+	signing     ed25519.PrivateKey
+	ninKey      []byte
 }
 
 // loadNetwork returns nil on a node that talks to no other hospital: a
@@ -98,7 +104,12 @@ func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
 		return nil, err
 	}
 	me, _ := l.Member(c.Hospital) // peer.New found it
-	g := &gatewayNetwork{peer: p, signer: key, sealing: sealing, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port)}
+	g := &gatewayNetwork{peer: p, sealing: sealing, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port), keyFile: f.Key, signing: key}
+	if f.NINKey != "" {
+		if g.ninKey, err = base64.StdEncoding.DecodeString(f.NINKey); err != nil || len(g.ninKey) < 32 {
+			return nil, fmt.Errorf("network file %s: nin_key: 32 bytes or more, in base64", c.Network)
+		}
+	}
 
 	if len(c.Siblings) > 0 {
 		host, _, err := net.SplitHostPort(f.DepartmentsListen)
