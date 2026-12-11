@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
@@ -293,5 +294,37 @@ func TestWriteFileNeverOverwritesAndKeysArePrivate(t *testing.T) {
 	}
 	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
 		t.Fatalf("key mode %v", st.Mode())
+	}
+}
+
+// An authority whose key does not match its certificate, or that has
+// expired, issues nothing.
+func TestIssueNeedsAMatchingLiveAuthority(t *testing.T) {
+	now := time.Now()
+	a, err := NewCA("A", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := NewCA("B", now)
+	if _, err := IssueServer(Pair{CertPEM: a.CertPEM, KeyPEM: b.KeyPEM}, []string{"x"}, now); err == nil {
+		t.Error("issued with another authority's key")
+	}
+	if _, err := IssueServer(a, []string{"x"}, now.Add(6*365*24*time.Hour)); err == nil {
+		t.Error("issued from an expired authority")
+	}
+	if _, err := IssueServer(a, []string{"x"}, now); err != nil {
+		t.Errorf("a good authority: %v", err)
+	}
+	// Late in the authority's life, a node certificate ends with it.
+	late, err := IssueServer(a, []string{"x"}, now.Add(4*365*24*time.Hour+300*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cb, _ := pem.Decode(late.CertPEM)
+	ab, _ := pem.Decode(a.CertPEM)
+	leaf, _ := x509.ParseCertificate(cb.Bytes)
+	auth, _ := x509.ParseCertificate(ab.Bytes)
+	if leaf.NotAfter.After(auth.NotAfter) {
+		t.Errorf("node certificate ends %v, after its authority %v", leaf.NotAfter, auth.NotAfter)
 	}
 }
