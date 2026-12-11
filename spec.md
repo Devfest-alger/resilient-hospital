@@ -1,0 +1,362 @@
+# Resilient Hospital: product requirements
+
+**Event:** DevFest Algiers 2026, Challenge 01
+**Date:** 2026-12-11
+**Status:** Draft, for team review. Nothing here is `Confirmed`.
+
+This page says what we build and why. Detailed acceptance criteria stay in
+[hospital-specifications](https://github.com/Devfest-alger/hospital-specifications),
+cited here by story ID (`M1-09`, `M4-05`). Where the specs still say something
+older, the decisions of
+[issue #1](https://github.com/Devfest-alger/resilient-hospital/issues/1) win
+until [issue #25](https://github.com/Devfest-alger/resilient-hospital/issues/25)
+updates them.
+
+## Project Facts
+
+- **Stack:**
+  - Go 1.27.5, one program
+  - SQLite inside the program, pure Go driver `modernc.org/sqlite`, no ORM
+  - Raft through `hashicorp/raft`
+  - Nebula 1.10.3 or later between hospitals
+  - React screens built into the program
+  - Entries: COSE signatures over CBOR (`veraison/go-cose`, `fxamacker/cbor`)
+  - Package managers: Go modules, and npm for the screens
+- **Architecture:** peer-to-peer, no central server. One program started with a
+  role. Modules: `internal/feed`, `internal/hospital`, `internal/access`,
+  `internal/network`, `internal/envelope`, `web/`.
+- **Language & Layout:** screens in French (left to right) and Arabic (right to
+  left). Numbers and units stay left to right. Fonts not chosen yet. The
+  submitted document is in Arabic or English.
+- **Platform:** department PCs in a browser, scan screen also on a phone. Demo
+  in Podman. A real installation is one program file and
+  one configuration file per machine, without containers.
+- **Performance targets:** see section 9. Data volume and concurrent users:
+  unbounded, revisit at Final Phase.
+- **Mode:** collaborative (three people, pull requests, review).
+- **Constraints:**
+  - Two days of event
+  - Synthetic data only, never real patient data
+  - No internet, cloud or external login needed for local work
+  - Old PCs, slow or intermittent links
+  - We write no cryptography ourselves
+
+## 1. Problem
+
+A woman with heavy bleeding after birth is moved from a local hospital to a
+specialist one. Her medical information travels separately from her, or not at
+all.
+
+We treat **one cause**: information gets separated from the patient. We do not
+fix the shortage of specialists or equipment that makes transfers necessary.
+
+Evidence and its limits are in the specs'
+`dev-team/2026-12-10_research-evidence.md`. No practitioner has reviewed our
+screens yet.
+
+## 2. Goals and non-goals
+
+**Goals**
+
+1. One hospital runs its core operations alone.
+2. A department keeps working when the others are down.
+3. Hospitals agree on a shared patient file without a central authority.
+4. A transfer carries the record even when every network is dead.
+5. Access is refused by default, and every access is recorded.
+
+**Non-goals**
+
+- Replacing the national electronic medical record (DME). We sit beside it.
+- Medical advice, dose calculation, drug interaction checks
+- Billing, meals, cleaning, ambulance tracking, supplier orders
+- Medical image archives (PACS, DICOM), analysis machine connections
+- FHIR import
+- Protection against a hospital that cheats on agreement
+
+## 3. How we are judged
+
+| Criterion | Points |
+|---|---:|
+| One hospital works well on its own | 35 |
+| Distributed architecture: agreement, failure, recovery | 25 |
+| Completeness: a stranger can install and run it | 25 |
+| Problem, impact and innovation | 10 |
+| Usability and communication | 5 |
+
+## 4. Users
+
+| Role | Can do |
+|---|---|
+| Administrator | Staff, peers, backups, audit. **No medical content** |
+| Admission clerk | Patients, admissions, beds, appointments. No results |
+| Doctor | Patients in their care, requests, transfer, share |
+| Nurse or midwife | Care notes, give medicine, collect specimens, handovers |
+| Lab technician | Receive specimens, enter results |
+| Lab doctor | Verify, release, correct results |
+| Pharmacist | Dispense, stock |
+| Radiology staff | Schedule, perform, report |
+| Guard director | Confirm a transfer for the hospital |
+
+## 5. Architecture
+
+```mermaid
+flowchart TB
+    subgraph A["Hospital A: one node per department"]
+        direction LR
+        AD[Admission] & MA[Maternity] & LA[Laboratory] & PH[Pharmacy] & RA[Radiology] & SU[Surgery] <--> GA[Gateway]
+    end
+    subgraph B["Hospital B: one node"]
+        GB[All departments and gateway]
+    end
+    subgraph C["Hospital C: one node"]
+        GC[All departments and gateway]
+    end
+    GA <-->|"Raft over Nebula"| GB
+    GB <-->|"Raft over Nebula"| GC
+    GA <-->|"Raft over Nebula"| GC
+    A -.->|"printed form with QR code"| B
+```
+
+| Hospital | Role in the story |
+|---|---|
+| A | Local public hospital. The patient starts here |
+| B | Specialist mother and child hospital. Receives her |
+| C | University hospital. Third voter and backup for A |
+
+### Inside a hospital
+
+- Each thing has **one owner department**. Others send requests.
+- Each node has its own database and signs staff in by itself.
+- Departments pull each other's numbered event feeds directly. No message
+  broker. A restarted department asks "what came after 41?".
+- The gateway holds the hospital's keys and speaks to other hospitals.
+- Screens use port 8080, node to node traffic uses 8443 with mutual TLS.
+  Screens are served over HTTPS (#16).
+
+### Between hospitals
+
+- **Network:** Nebula. Each hospital runs **its own certificate authority**, and
+  every node trusts all three. The CA key is used only to sign, never at
+  runtime.
+- Two lighthouses plus fixed addresses (#5).
+- Deny by default: hospitals reach port 8443 only (#6).
+- The Nebula certificate admits a machine to the network. It gives **no access
+  to records**.
+- **Membership:** a signed list of members, valid with two of the three founding
+  hospitals' signatures. Its version only goes up (#12).
+- **Agreement:** Raft, three voters, one log. An entry is final when two of
+  three hospitals have stored it.
+
+```mermaid
+sequenceDiagram
+    participant A as Hospital A
+    participant L as Current leader
+    participant O as Third hospital
+    A->>A: encrypt, then sign
+    A->>L: propose
+    L->>O: store at position 108
+    O-->>L: stored
+    Note over L,O: 2 of 3 have it: final
+    L-->>A: agreed, position 108
+```
+
+| Data | Rule | When cut off |
+|---|---|---|
+| Stock, beds, rooms, specimens | Only the owner writes | Owner keeps working, others see "last heard at" |
+| Requests | Each side writes only its own steps | Waits, marked "not received" |
+| Audit | Append only, chained | Keeps writing locally |
+| Shared patient file | Agreed order, 2 of 3 | Queued. Nothing new agreed without a majority |
+| Paper record | Same signed entry as the network | Checked offline, submitted later |
+
+## 6. Features
+
+### M0: access and audit
+
+| ID | Priority | Requirement |
+|---|---|---|
+| M0-01 | Must | Administrator creates staff with a role in a department |
+| M0-02 | Must | Staff sign in on their department's node with everything else off. 5 wrong passwords: 5 minute wait. 10 idle minutes: lock, nothing lost |
+| M0-03 | Must | Staff see only what their job needs. Refusals are enforced by the server and recorded |
+| M0-04 | Must | Every access is recorded, without medical content |
+| M0-05 | Must | A changed or removed audit line is detected and named |
+| M0-06 | Should | Hospitals hold each other's audit fingerprints |
+
+### M1: hospital core
+
+| ID | Priority | Requirement |
+|---|---|---|
+| M1-01 | Must | Find or register a patient, names in Arabic or French |
+| M1-02 | Must | Open a provisional patient with sex and approximate age |
+| M1-03 | Must | Confirm an identity or link two records. Nothing merges by itself |
+| M1-04 | Must | Admit with a reason and a responsible team |
+| M1-05 | Must | Hand over. The sender stays responsible until accepted |
+| M1-06 | Must | Beds: free, used, to clean, closed |
+| M1-07 | Must | Discharge, deciding on every open request |
+| M1-08 | Should | Appointments |
+| M1-09 | Must | Send a request, even when the other department is down |
+| M1-10 | Must | One work list, urgent first |
+| M1-11 | Should | Cancel a request that has not started |
+| M1-12 | Must | Show received or "Not received. Call them." after 1 minute |
+| M1-13 | Must | A department works when all others are stopped |
+| M1-14 | Must | Catch up after an outage, no loss, no duplicate |
+| M1-15 | Should | Rebuild a replaced machine from the gateway's copy |
+
+### M2: departments
+
+| ID | Priority | Requirement |
+|---|---|---|
+| M2-01 | Must | Urgent arrival on one screen, with allergies or "not known" |
+| M2-02 | Should | Birth and newborn, linked to the mother |
+| M2-03 | Must | Emergency cupboard works with the pharmacy down |
+| M2-04 | Must | Follow each specimen |
+| M2-05 | Must | Results visible only after a second person verifies them |
+| M2-06 | Should | Correct a result, old value stays readable |
+| M2-07 | Must | Dispense, partial quantities shown |
+| M2-08 | Must | Stock by batch and expiry, never below zero |
+| M2-09 | Must | Schedule imaging, one examination per room |
+| M2-10 | Must | Released report with one image up to 2 MB, image never shared |
+| M2-11 | Must | Schedule operations without room overlap |
+| M2-12 | Must | Readiness list |
+| M2-13 | Must | Handover after the operation |
+
+### M3: shared patient file
+
+| ID | Priority | Requirement |
+|---|---|---|
+| M3-01 | Must | Open a shared file with a random number |
+| M3-02 | Must | Share a result or event, only on a person's action |
+| M3-03 | Must | Update the summary. A concurrent change becomes "To check" |
+| M3-04 | Must | Only the author hospital corrects its entry |
+| M3-05 | Should | Link two files of one person |
+| M3-06 | Must | Entries accepted by a majority, same order everywhere |
+| M3-07 | Must | Agreement continues with one hospital down |
+| M3-08 | Must | Labels: Local only, Waiting, Agreed, To check, Rejected |
+| M3-09 | Must | Give a hospital access to a file |
+| M3-10 | Must | A hospital without permission is refused and cannot read a copy |
+| M3-11 | Should | Emergency access (open question 3) |
+| M3-12 | Must | A backup hospital holds the key (open question 4) |
+| M3-13 | Must | Entries wait safely while cut off |
+| M3-14 | Must | Catch up without duplicates |
+| M3-15 | Must | A doctor compares two versions and decides |
+| M3-16 | Must | Three founding hospitals start from one checked member list |
+| M3-17 | Must | A new hospital joins by written steps |
+| M3-18 | Could | Remove a hospital or replace its keys |
+| M3-19 | Should | A partner laboratory sends a result, accepted by a person |
+| M3-20 | Should | FHIR R4 export |
+
+**Shared:** summary (allergies, blood group, long-term conditions and
+medicines), released lab results, imaging conclusions, care events, transfers,
+remarks.
+**Stays local:** daily notes, drafts, unreleased results, images, beds, stock,
+staff, appointments.
+
+### M4: transfer
+
+| ID | Priority | Requirement |
+|---|---|---|
+| M4-01 | Must | Ask another hospital and record its agreement, also by phone |
+| M4-02 | Must | Official evacuation form filled from the record, French and Arabic |
+| M4-03 | Must | Receive and admit with the information, blood group marked "check again" |
+| M4-04 | Must | QR code printed twice, each at least 7 cm |
+| M4-05 | Must | Scan with no network. A changed code is refused |
+| M4-06 | Must | The scanned record joins the shared file once, even if the sender is gone |
+| M4-07 | Should | Show whether others had already agreed |
+
+### M5: delivery
+
+| ID | Priority | Requirement |
+|---|---|---|
+| M5-01 | Must | One command starts the three hospitals |
+| M5-02 | Must | Encrypted backup and restore |
+| M5-03 | Must | Invented data and a reset command |
+| M5-04 to M5-06 | Must | Three demo scenarios (section 8) |
+| M5-07, M5-08 | Must | Security audit with tests |
+| M5-09 to M5-11 | Must | Document of 4 pages, video of 3 to 5 minutes, clean install |
+
+## 7. Security rules
+
+- Deny by default. An error while checking access means "denied".
+- Trust nothing a peer says about itself. Its rights come from our signed list.
+- Verify the exact bytes received before decoding them.
+- Nothing medical is deleted. A correction is a new version.
+- Nothing is shown as agreed before it is.
+- Incoming outside records wait until a person accepts them (#14).
+- Never commit keys, private certificates, tokens or `.env` files.
+- Every security control has a test proving the attack fails.
+
+## 8. Demo
+
+The patient, Amina, 29, is invented.
+
+| Scenario | What happens | What it proves |
+|---|---|---|
+| Normal day | Admission, lab, medicine, ultrasound. A shares a result. B is refused, then gets access through a transfer | Departments and hospitals work together |
+| Cut off | Pharmacy stops, maternity uses its cupboard. A and B lose all links, B scans the paper record. Links return | Work continues, no duplicate, audit survives |
+| Hospital destroyed | A is deleted after printing. B submits the record, C opens the file as backup | One lost hospital loses nothing agreed or printed |
+
+Each run reports what was cut, what worked, what waited and the recovery time.
+
+## 9. Measurable targets
+
+| Target | Value |
+|---|---|
+| Stopped hospital shown as unreachable (#9) | within 30 s |
+| Message visible on the other hospital (#24) | within 5 s |
+| Department feed polling | every 1 s, backing off to 15 s |
+| Entry content | at most 64 KB |
+| Paper record before base45 | at most 1,100 bytes |
+| QR scan from folded paper | at least 9 of 10 |
+| Duplicates and lost messages after recovery | 0 |
+
+To measure during the event: memory and disk per node, time to elect a new
+leader, catch-up time, entry size.
+
+## 10. Build order
+
+| Milestone | Issues |
+|---|---|
+| Core 1: hospitals talk over Nebula | #2 to #10, #24, #25 |
+| Core 2: secure exchange and agreement | #11 to #18, #39, #40 |
+| Hospital operations | #27 to #38 |
+| Shared file, transfer and delivery | #41 to #52 |
+| Hardening | #19 to #23 |
+
+Hospital operations depend only on #2, so they run in parallel with Core 1
+rather than after it. They carry the largest share of the score. Test the paper
+scan (#44) on the first day.
+
+## 11. Limits we say out loud
+
+- A cheating leader can delay entries, not forge them.
+- Access is per patient file and cannot yet be taken back.
+- Peers see that a file exists and which hospitals write to it.
+- Local disks rely on the operating system's encryption.
+- A cut-off department keeps accounts disabled elsewhere until it reconnects.
+- Work saved only on a destroyed machine, not yet copied, is lost.
+
+## 12. Open questions
+
+### Where the issues and the specs disagree
+
+| # | Question | Specs say | Issues say | Proposal | Blocks |
+|---|---|---|---|---|---|
+| 2 | How a record is locked | XChaCha20-Poly1305 and X25519 sealed boxes | #11: HPKE (RFC 9180) | HPKE for locking keys, decided before #11 | #11 |
+| 3 | Emergency access | M3-11: approved by a doctor first, opens the file | #17: summary only, reviewed within 24 h, Must | #17: discloses less and works at night | #17 |
+| 4 | Surviving a destroyed hospital | M3-12: one backup hospital holds the keys | #19: key split, any 2 of 3 | Backup hospital for the event, split later | #19 |
+| 5 | Permission rules | Fixed decision function | #13: Cedar policy engine, a new dependency | Plain Go rules, unless the team already knows Cedar | #13 |
+| 6 | Exchange model | One replicated log, a key per patient file | #8, #11, #13: messages sealed for one receiver | The replicated log. #8 stays as the transport queue | #8, #11 |
+
+### Not yet checked
+
+7. Can a per-hospital Nebula authority be restricted to its own address range?
+   `nebula-cert ca -networks` exists, enforcement is untested (#4). #7 relies
+   on addresses to identify callers.
+8. Which hospital's authority signs a partner laboratory or clinic?
+9. Does the QR code scan from real paper? **Test on the first day.**
+
+### For the team and organizers
+
+10. Who takes which track: Network, Hospital, Experience?
+11. Exact start and submission times.
+12. The product's name.
+13. Which midwife, emergency doctor or ambulance worker can we talk to?
