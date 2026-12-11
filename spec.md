@@ -3,7 +3,7 @@
 **Event:** DevFest Algiers 2026, Challenge 01
 **Date:** 2026-12-11
 **Status:** Draft, for team review. Nothing here is `Confirmed`.
-**Updated:** 2026-12-11, to say what is built (#103, #21).
+**Updated:** 2026-12-11, to say what is built (#103, #21, #116).
 
 This page says what we build and why. Detailed acceptance criteria stay in
 [hospital-specifications](https://github.com/Devfest-alger/hospital-specifications),
@@ -179,8 +179,9 @@ flowchart TB
   and the refusal is logged once a minute with how many were refused. A message
   refused this way is not lost: its sender tries again. Messages are limited to
   64 KB, and the receiver stops reading at that limit, so a huge message does
-  not use its memory. Received text is kept as it came and shown quoted, never
-  as markup (`docs/limits.md`).
+  not use its memory. Raft connections have their own limits: 16 open at once
+  and 600 new ones an hour per hospital (#116). Received text is kept as it
+  came and shown quoted, never as markup (`docs/limits.md`).
 - **Keys (#20):** each hospital makes a new sealing key every week and announces
   it with its own signature. A sender locks only for a key whose announcement
   holds. A key is destroyed 44 days after it is made (14 days announced, then
@@ -348,6 +349,7 @@ Each run reports what was cut, what worked, what waited and the recovery time.
 | QR scan from folded paper | at least 9 of 10 |
 | Duplicates and lost messages after recovery | 0 |
 | Requests one hospital may make to another | 3600 an hour (#21). A working hospital made at most 3 an hour in the demo |
+| Raft connections one hospital may hold | 16 open at once, 600 new an hour (#116). In the demo at most 2 at once and 26 in 12 minutes |
 | New leader after the leader stops | about 2 s in the tests, 6 to 10 s in the demo, stopping the containers included (#39) |
 
 To measure during the event: memory and disk per node, catch-up time, entry
@@ -390,9 +392,10 @@ numbers (#23). They wait for the acceptance rules (#40) and the shared file
   three voters. A fourth hospital cannot vote yet.
 - Until #40, any of the three can add any bytes, up to 128 KB, to the agreed
   list.
-- The request limit counts requests to the peer port. The Raft connections are
-  not counted, so a hacked hospital can still open many of them. The counts are
-  in memory and start again when the gateway restarts. Known, not fixed.
+- The limits on requests and connections are counted in memory and start again
+  when the gateway restarts. A hacked voter can still send Raft messages, such
+  as vote requests, on the connections it is allowed: Raft's own rules decide
+  them. Known, not fixed.
 - Any screen that shows a received message must show it as text. The program
   never turns a note into markup.
 - A stolen sealing key opens only what was locked for it, in the two weeks it
