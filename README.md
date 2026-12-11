@@ -132,6 +132,8 @@ refuses everyone.
 
 Register, search, provisional patients and duplicates: [docs/patients.md](docs/patients.md).
 
+Requests between departments, with work lists and "Not received. Call them.": [docs/requests.md](docs/requests.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
