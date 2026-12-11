@@ -22,7 +22,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/network/peer"
 )
 
-const peerUsage = "usage: hospital peer hello -config <file> -to <hospital>"
+const peerUsage = "usage: hospital peer hello -config <file> -to <hospital>\n" + messagesUsage
 
 // networkFile is the file the configuration's "network" points at, on the
 // gateway. Where other hospitals are, and who they are, comes from the signed
@@ -130,6 +130,9 @@ func servePeer(ctx context.Context, address string, srv *http.Server, log *slog.
 
 // runPeer handles "hospital peer hello": ask another hospital who it is.
 func runPeer(ctx context.Context, args []string, out, stderr io.Writer) error {
+	if len(args) > 0 && (args[0] == "send" || args[0] == "messages") {
+		return runMessages(ctx, args, out, stderr)
+	}
 	if len(args) == 0 || args[0] != "hello" {
 		return errors.New(peerUsage)
 	}

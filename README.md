@@ -40,14 +40,12 @@ Needs Podman with `podman compose`, `make`, `bash` and `curl`: see
 [SETUP.md](SETUP.md).
 
 ```sh
+make reset     # erase only demo data and keys, then start again
 make up        # builds, makes throwaway keys, starts A, B and C, checks them
 make stop-b    # hospital B disappears; A and C go on
 make start-b
 make check     # also stops each lighthouse in turn, and tries the firewall
 make down      # keeps keys and data
-make backup    # stop hospitals, archive SQLite databases to backups/
-make restore   # restore databases from backups/, start hospitals, run check.sh
-make reset     # wipe data, run setup.sh + make up, fresh invented data only
 ```
 
 ```mermaid
@@ -110,6 +108,9 @@ podman exec hospitals-a-gateway /hospital peer hello -config /etc/hospital/confi
 The hospitals agree on one list of entries over this port:
 see [docs/agreement.md](docs/agreement.md).
 
+A message to a hospital that is down waits in the outbox, then arrives exactly
+once: see [docs/messages.md](docs/messages.md).
+
 The configuration's `network` file, on a gateway:
 
 ```yaml
@@ -142,6 +143,10 @@ program, from the same machine, gets in. The attacker is
   fingerprint in the other nodes' `siblings`.
 - The gateway keeps a copy of every event. A department machine that lost its
   disk starts again with the same key and recovers its events from the gateway.
+
+Encrypted online backups and restore to an empty data folder are described in
+[SETUP.md](SETUP.md#backup-and-restore). Each node is backed up separately.
+A restored node gets a new feed identity before it resumes replication.
 
 ## Patients
 

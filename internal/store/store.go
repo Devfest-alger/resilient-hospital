@@ -389,4 +389,37 @@ CREATE TABLE room_cleanings (
 ) STRICT;
 CREATE INDEX room_cleanings_room ON room_cleanings (department, label, at);
 `,
+	// 10: messages between hospitals (issue #8). The outbox is saved in the
+	// same transaction as the change that caused the message.
+	`
+CREATE TABLE outbox (
+	seq         INTEGER PRIMARY KEY AUTOINCREMENT, -- the order of writing
+	id          TEXT NOT NULL UNIQUE,
+	to_hospital TEXT NOT NULL,
+	kind        TEXT NOT NULL,
+	body        BLOB NOT NULL,
+	created_at  TEXT NOT NULL,
+	state       TEXT NOT NULL CHECK (state IN ('waiting', 'delivered', 'failed')),
+	attempts    INTEGER NOT NULL DEFAULT 0,
+	next_try    INTEGER NOT NULL DEFAULT 0, -- Unix milliseconds
+	last_error  TEXT NOT NULL DEFAULT '',
+	done_at     TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX outbox_next ON outbox (to_hospital, state, seq);
+
+-- What other hospitals sent. A message is stored once, whatever the repeats.
+CREATE TABLE inbox (
+	from_hospital TEXT NOT NULL, -- from its key, never from the message
+	id            TEXT NOT NULL,
+	kind          TEXT NOT NULL,
+	body          BLOB NOT NULL,
+	sent_at       TEXT NOT NULL,
+	received_at   TEXT NOT NULL,
+	PRIMARY KEY (from_hospital, id)
+) STRICT;
+CREATE TRIGGER inbox_keep_update BEFORE UPDATE ON inbox
+	BEGIN SELECT RAISE(ABORT, 'received messages are never changed'); END;
+CREATE TRIGGER inbox_keep_delete BEFORE DELETE ON inbox
+	BEGIN SELECT RAISE(ABORT, 'received messages are never deleted'); END;
+`,
 }

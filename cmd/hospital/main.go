@@ -4,10 +4,14 @@
 //	hospital keygen -dir <dir>   make the node's key and print its fingerprint
 //	hospital directory ...       handle the signed list of hospitals
 //	hospital peer hello ...      ask another hospital who it is
+//	hospital peer send ...       write to another hospital; it waits while that one is down
+//	hospital peer messages ...   what this hospital sent and received
 //	hospital agree ...           see what the hospitals agreed on
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain
 //	hospital staff init ...      create the first administrator
+//	hospital backup ...          save and restore a node's data, encrypted
+//	hospital demo seed ...       load the invented story into a running hospital
 package main
 
 import (
@@ -47,6 +51,10 @@ func main() {
 		err = runHTTPS(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
 		err = runAudit(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "demo" {
+		err = runDemo(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "backup" {
+		err = runBackup(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "staff" {
 		err = runStaff(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	} else {
@@ -154,6 +162,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				}
 			})
 		}
+		// Also before the peer port opens: messages to and from other
+		// hospitals, which wait in the outbox while one is down (#8).
+		messages := openQueue(cfg, n, peers, logger)
+		wg.Go(func() { messages.Run(ctx) })
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
