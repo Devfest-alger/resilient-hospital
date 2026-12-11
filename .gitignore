@@ -1,0 +1,15 @@
+# Secrets: never commit
+*.key
+*.pem
+*.p12
+.env
+.env.*
+!.env.example
+secrets/
+pki/
+# Build and local data
+/bin/
+/data/
+*.db
+*.db-*
+.DS_Store
