@@ -3,8 +3,8 @@
 # and writes the configurations into generated/.
 #
 # Screens and banner data, from this computer only:
-#   gateway 8080, admission 8081, maternity 8082, laboratory 8083,
-#   pharmacy 8084, radiology 8085, surgery 8086
+#   gateway 18080, admission 18081, maternity 18082, laboratory 18083,
+#   pharmacy 18084, radiology 18085, surgery 18086
 # Nodes talk to each other on port 8443 inside the network, with mutual TLS.
 name: hospital-a
 
@@ -18,31 +18,31 @@ services:
   a-gateway:
     <<: *node
     volumes: ["./generated/gateway.yaml:/etc/hospital/config.yaml:ro", "gateway:/var/lib/hospital"]
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:18080:8080"]
   a-admission:
     <<: *node
     volumes: ["./generated/admission.yaml:/etc/hospital/config.yaml:ro", "admission:/var/lib/hospital"]
-    ports: ["127.0.0.1:8081:8080"]
+    ports: ["127.0.0.1:18081:8080"]
   a-maternity:
     <<: *node
     volumes: ["./generated/maternity.yaml:/etc/hospital/config.yaml:ro", "maternity:/var/lib/hospital"]
-    ports: ["127.0.0.1:8082:8080"]
+    ports: ["127.0.0.1:18082:8080"]
   a-laboratory:
     <<: *node
     volumes: ["./generated/laboratory.yaml:/etc/hospital/config.yaml:ro", "laboratory:/var/lib/hospital"]
-    ports: ["127.0.0.1:8083:8080"]
+    ports: ["127.0.0.1:18083:8080"]
   a-pharmacy:
     <<: *node
     volumes: ["./generated/pharmacy.yaml:/etc/hospital/config.yaml:ro", "pharmacy:/var/lib/hospital"]
-    ports: ["127.0.0.1:8084:8080"]
+    ports: ["127.0.0.1:18084:8080"]
   a-radiology:
     <<: *node
     volumes: ["./generated/radiology.yaml:/etc/hospital/config.yaml:ro", "radiology:/var/lib/hospital"]
-    ports: ["127.0.0.1:8085:8080"]
+    ports: ["127.0.0.1:18085:8080"]
   a-surgery:
     <<: *node
     volumes: ["./generated/surgery.yaml:/etc/hospital/config.yaml:ro", "surgery:/var/lib/hospital"]
-    ports: ["127.0.0.1:8086:8080"]
+    ports: ["127.0.0.1:18086:8080"]
 
 networks:
   hospital-a: {}

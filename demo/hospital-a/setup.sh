@@ -6,6 +6,8 @@
 #   ./setup.sh && podman compose up -d
 set -eu
 cd "$(dirname "$0")"
+# Git Bash on Windows would turn /var/lib/hospital into a Windows path.
+export MSYS_NO_PATHCONV=1
 
 IMAGE=localhost/resilient-hospital:dev
 NODES="gateway admission maternity laboratory pharmacy radiology surgery"

@@ -27,10 +27,10 @@ own SQLite database, and keeps working when the others stop.
 cd demo/hospital-a
 ./setup.sh              # builds the image, makes each node's key, writes the configurations
 podman compose up -d
-curl http://127.0.0.1:8082/api/departments/status   # the maternity's banner data
+curl http://127.0.0.1:18082/api/departments/status   # the maternity's banner data
 
 podman compose stop a-gateway a-pharmacy             # maternity keeps working,
-curl http://127.0.0.1:8082/api/departments/status   # and says since when they are unreachable
+curl http://127.0.0.1:18082/api/departments/status   # and says since when they are unreachable
 podman compose start a-gateway a-pharmacy
 ```
 
