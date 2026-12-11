@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Done-when checks of issue #5, on a running "make up".
+#   check.sh              the three hospitals are healthy and connected
+#   check.sh lighthouses  also stops and restarts containers
+set -uo pipefail
+cd "$(dirname "$0")"
+failed=0
+ok() { echo "ok   $1"; }
+no() { echo "FAIL $1"; failed=1; }
+
+healthy() { # port, authority file
+	for _ in $(seq 30); do
+		[ "$(curl -s -m 2 --cacert "$2" "https://127.0.0.1:$1/healthz")" = ok ] && return 0
+		sleep 1
+	done
+	return 1
+}
+reaches() { # from, to: over Nebula, waits up to 15 s
+	for _ in $(seq 15); do
+		podman exec "hospitals-$1-nebula" ping -c 1 -W 1 "$2" >/dev/null 2>&1 && return 0
+		sleep 1
+	done
+	return 1
+}
+closed() { # from, address, port: nothing answers on the shared network
+	podman exec "hospitals-$1-nebula" true || return 1 # a dead container proves nothing
+	! podman exec "hospitals-$1-nebula" nc -z -w 3 "$2" "$3" >/dev/null 2>&1
+}
+expect() { if "${@:2}"; then ok "$1"; else no "$1"; fi; }
+
+expect "hospital A is healthy" healthy 18080 ../hospital-a/generated/ca.pem
+expect "hospital B is healthy" healthy 18180 generated/ca-b.pem
+expect "hospital C is healthy" healthy 18280 generated/ca-c.pem
+for pair in a:2 a:3 b:1 b:3 c:1 c:2; do
+	expect "$(echo "${pair%:*}" | tr abc ABC) reaches 10.42.${pair#*:}.1 over Nebula" reaches "${pair%:*}" "10.42.${pair#*:}.1"
+done
+six_departments() { # they find each other within a few seconds of starting
+	for _ in $(seq 30); do
+		[ "$(curl -s -m 2 --cacert ../hospital-a/generated/ca.pem https://127.0.0.1:18080/api/departments/status |
+			grep -o '"reachable":true' | wc -l)" -eq 6 ] && return 0
+		sleep 1
+	done
+	return 1
+}
+expect "hospital A's gateway reaches its six departments" six_departments
+for from in b:11 c:11 a:12 a:13; do
+	for port in 8080 8443; do
+		expect "$(echo "${from%:*}" | tr abc ABC) cannot reach 10.89.44.${from#*:}:$port without Nebula" closed "${from%:*}" "10.89.44.${from#*:}" "$port"
+	done
+done
+
+if [ "${1:-}" = lighthouses ]; then
+	# Restarting C's Nebula forgets its tunnels, so the next one is new.
+	for pair in a:2 b:1; do
+		stopped=${pair%:*}
+		podman stop -t 2 "hospitals-$stopped-nebula" >/dev/null
+		podman restart -t 2 hospitals-c-nebula >/dev/null
+		expect "lighthouse $(echo "$stopped" | tr ab AB) stopped: C still opens a new connection" reaches c "10.42.${pair#*:}.1"
+		podman start "hospitals-$stopped-nebula" >/dev/null
+	done
+fi
+exit $failed

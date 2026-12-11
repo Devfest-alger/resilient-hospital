@@ -1,0 +1,76 @@
+# Hospitals A, B and C on one Nebula network. Invented data only.
+# Added to ../hospital-a/compose.yaml, so paths here start from that folder:
+# use "make up" and the other targets in the Makefile.
+#
+# Each gateway has a Nebula container inside its own network. Between hospitals
+# there is only "internet". Each Nebula container first closes everything there
+# except Nebula's own port (perimeter.sh).
+#
+# Screens over HTTPS, from this computer only: A 18080, B 18180, C 18280.
+name: hospitals
+
+x-gateway: &gateway
+  image: localhost/resilient-hospital:dev
+  command: ["-config", "/etc/hospital/config.yaml"]
+  restart: unless-stopped
+  sysctls: { net.ipv4.ping_group_range: "0 0" } # for the checks, on macOS
+
+x-nebula: &nebula
+  image: localhost/nebula-perimeter:1.12.0 # filters "internet", then runs Nebula
+  restart: unless-stopped
+  cap_add: [NET_ADMIN]
+  devices: ["/dev/net/tun:/dev/net/tun"]
+  security_opt: ["label=disable"] # SELinux otherwise denies /dev/net/tun
+
+services:
+  a-gateway:
+    sysctls: { net.ipv4.ping_group_range: "0 0" }
+    networks:
+      hospital-a: {}
+      internet: { ipv4_address: 10.89.44.11 }
+  b-gateway:
+    <<: *gateway
+    volumes: ["../network/generated/b.yaml:/etc/hospital/config.yaml:ro,z", "tls-b:/etc/hospital/tls:ro", "gateway-b:/var/lib/hospital"]
+    ports: ["127.0.0.1:18180:8080"]
+    networks:
+      hospital-b: {}
+      internet: { ipv4_address: 10.89.44.12 }
+  c-gateway:
+    <<: *gateway
+    volumes: ["../network/generated/c.yaml:/etc/hospital/config.yaml:ro,z", "tls-c:/etc/hospital/tls:ro", "gateway-c:/var/lib/hospital"]
+    ports: ["127.0.0.1:18280:8080"]
+    networks:
+      hospital-c: {}
+      internet: { ipv4_address: 10.89.44.13 }
+
+  a-nebula:
+    <<: *nebula
+    container_name: hospitals-a-nebula
+    network_mode: "service:a-gateway"
+    depends_on: [a-gateway]
+    volumes: ["../network/generated/A:/etc/nebula:ro"]
+  b-nebula:
+    <<: *nebula
+    container_name: hospitals-b-nebula
+    network_mode: "service:b-gateway"
+    depends_on: [b-gateway]
+    volumes: ["../network/generated/B:/etc/nebula:ro"]
+  c-nebula:
+    <<: *nebula
+    container_name: hospitals-c-nebula
+    network_mode: "service:c-gateway"
+    depends_on: [c-gateway]
+    volumes: ["../network/generated/C:/etc/nebula:ro"]
+
+networks:
+  hospital-b: {}
+  hospital-c: {}
+  internet:
+    internal: true
+    ipam: { config: [{ subnet: 10.89.44.0/24 }] }
+
+volumes:
+  gateway-b: { name: hospital-b-gateway }
+  gateway-c: { name: hospital-c-gateway }
+  tls-b: { name: hospital-b-tls, external: true } # made by setup.sh
+  tls-c: { name: hospital-c-tls, external: true }
