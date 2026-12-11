@@ -1,6 +1,6 @@
 # Nebula in Podman (issue #3)
 
-**Result:** it works, in rootless Podman, on Linux. Two containers, each with its
+**Result:** it works, in rootless Podman, on Linux and macOS. Two containers, each with its
 own certificate authority, ping each other by their Nebula addresses.
 
 ```mermaid
@@ -35,7 +35,7 @@ PASS: rootless=true
 | Who | System | Podman | Result |
 |---|---|---|---|
 | walidozich | Fedora 44, x86_64, SELinux enforcing | 5.8.9 rootless | Pass |
-| _second teammate_ | | | |
+| 01amine | macOS 27.2.1, Apple Silicon (arm64) | 6.2.1 rootless and rootful | Pass, after adding the `ping_group_range` option |
 
 ## What each container needs
 
@@ -44,8 +44,9 @@ PASS: rootless=true
 | `--device /dev/net/tun` | Nebula creates a network interface |
 | `--cap-add NET_ADMIN` | To configure that interface |
 | `--security-opt label=disable` | SELinux otherwise denies access to `/dev/net/tun` |
+| `--sysctl 'net.ipv4.ping_group_range=0 0'` | Lets the container use `ping`. Only the test needs it, not Nebula |
 
-Without the third one, Nebula stops with
+Without `label=disable`, Nebula stops with
 `Failed to get a tun/tap device: permission denied`, and the audit log shows
 `avc: denied { read write } ... tcontext=...:tun_tap_device_t`.
 
@@ -81,15 +82,18 @@ prove which hospital is calling, which affects #4 and #7.
 |---|---|---|
 | Where containers run | On the host | Inside the Linux VM of `podman machine` |
 | `/dev/net/tun` | The host's | The VM's |
-| Tested | Fedora only | **Not tested** |
+| Tested | Fedora, rootless | Apple Silicon, rootless and rootful |
 
-On macOS, run `podman machine init` and `podman machine start` first. Apple
-Silicon uses the `arm64` build, also not tested.
+On macOS, run `podman machine init` and `podman machine start` first. The first
+one downloads a Linux VM: do it before the event.
+
+On macOS in rootless mode, without `ping_group_range`, even `ping 127.0.0.1`
+fails with `permission denied (are you root?)`. Nebula itself works.
 
 ## If it fails on your machine
 
-1. Run it rootful: `sudo ./spike/nebula/ping.sh` (not tested here, rootless
-   worked).
+1. Run it rootful. Linux: `sudo ./spike/nebula/ping.sh` (not tested). macOS:
+   `CONTAINER_CONNECTION=podman-machine-default-root ./spike/nebula/ping.sh`.
 2. If the interface still cannot be created, write the error on #3. Replacing
    Nebula with pinned mutual TLS is then a team decision.
 

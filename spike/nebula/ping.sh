@@ -54,10 +54,12 @@ config b 10.42.1.1 10.89.42.11
 
 podman network create --subnet 10.89.42.0/24 "$net" >/dev/null
 # label=disable: SELinux otherwise denies the container access to /dev/net/tun
+# ping_group_range: on macOS, Podman otherwise does not let the container use ping
 for pair in a:11 b:12; do
   n=${pair%:*}
   podman run -d --name "spike-$n" --network "$net" --ip "10.89.42.${pair#*:}" \
     --device /dev/net/tun --cap-add NET_ADMIN --security-opt label=disable \
+    --sysctl 'net.ipv4.ping_group_range=0 0' \
     -v "$work:/w:z" "$image" nebula -config "/w/$n.yml" >/dev/null
 done
 
