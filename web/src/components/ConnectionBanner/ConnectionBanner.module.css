@@ -1,0 +1,47 @@
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-8);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.offline {
+  background: var(--color-status-warning-signal);
+  color: var(--color-text-primary);
+}
+
+.nosave {
+  background: var(--color-status-danger-solid);
+  color: var(--color-text-inverse);
+}
+
+.back {
+  background: var(--color-status-success-solid);
+  color: var(--color-text-inverse);
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  display: flex;
+  gap: 6px;
+  font-weight: 600;
+  letter-spacing: var(--track-caps);
+  text-transform: var(--caps-transform);
+}

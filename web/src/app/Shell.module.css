@@ -1,0 +1,11 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* Locked: what was on the screen stays in the page, but nobody can read it. */
+.locked {
+  composes: page;
+  visibility: hidden;
+}

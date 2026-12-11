@@ -1,0 +1,88 @@
+/* From the Figma variables (file UTsfeyhKOYt67AGeUFMHIT, collections Primitives,
+   Color, Space, Language). Ramps match design-rounds/ramps-a.json. */
+:root {
+  --neutral-000: #ffffff;
+  --neutral-100: #fafaf7;
+  --neutral-200: #f2f1ec;
+  --neutral-300: #e8e6df;
+  --neutral-400: #dad8d0;
+  --neutral-500: #c3c0b6;
+  --neutral-600: #8f8c82;
+  --neutral-700: #6b6a64;
+  --neutral-800: #4d4c47;
+  --neutral-900: #2f2e2b;
+  --neutral-1000: #141414;
+
+  --blue-100: #edf3ff;
+  --blue-300: #ccdcff;
+  --blue-700: #4063dd;
+  --blue-800: #2440b8;
+  --blue-900: #2943a5;
+
+  --green-100: #eaf7ed;
+  --green-400: #add8b6;
+  --green-700: #13803f;
+
+  --amber-100: #fdf2d9;
+  --amber-400: #f5b800;
+  --amber-700: #8f5a05;
+
+  --red-100: #feefec;
+  --red-700: #d52b1e;
+  --red-800: #b70110;
+
+  --color-bg-page: var(--neutral-100);
+  --color-bg-surface: var(--neutral-000);
+  --color-bg-hover: var(--neutral-200);
+  --color-bg-selected: var(--neutral-300);
+  --color-text-primary: var(--neutral-1000);
+  --color-text-secondary: var(--neutral-900);
+  --color-text-muted: var(--neutral-800);
+  --color-text-inverse: var(--neutral-000);
+  --color-border-default: var(--neutral-400);
+  --color-border-control: var(--neutral-600);
+  --color-action-primary: var(--neutral-1000);
+  --color-action-danger: var(--red-700);
+  --color-focus: var(--blue-800);
+
+  --color-status-waiting-icon: var(--blue-800);
+  --color-status-success-solid: var(--green-700);
+  --color-status-warning-signal: var(--amber-400);
+  --color-status-danger-solid: var(--red-700);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --radius-none: 0;
+
+  --size-control: 40px;
+  --size-row: 48px;
+  --size-row-tall: 64px;
+
+  --font-latin: 'Schibsted Grotesk', system-ui, sans-serif;
+  --font-arabic: 'Vazirmatn', 'Schibsted Grotesk', system-ui, sans-serif;
+  --font-data: 'Schibsted Grotesk', system-ui, sans-serif;
+
+  /* Language mode FR */
+  --t-font-ui: var(--font-latin);
+  --type-caps-size: 11px;
+  --type-caps-leading: 14px;
+  --track-caps: 0.9px;
+  --caps-transform: uppercase;
+
+  --duration-fast: 150ms;
+}
+
+/* Language mode AR */
+:root[lang='ar'] {
+  --t-font-ui: var(--font-arabic);
+  --type-caps-size: 13px;
+  --type-caps-leading: 18px;
+  --track-caps: 0;
+  --caps-transform: none;
+}

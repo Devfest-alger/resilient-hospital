@@ -1,0 +1,124 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 600px;
+}
+
+.body {
+  display: flex;
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.place {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 72px 72px var(--space-12);
+  min-width: 0;
+}
+
+.logo {
+  width: 244.8px;
+  height: 92.4px;
+  margin-block-end: 44px;
+}
+
+.secondary {
+  color: var(--color-text-secondary);
+}
+
+.display {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.post {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--color-text-secondary);
+}
+
+.note {
+  width: 460px;
+  max-width: 100%;
+  color: var(--color-text-secondary);
+}
+
+.spacer {
+  flex: 1 0 0;
+}
+
+.languages {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--color-text-secondary);
+}
+
+.language {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-latin);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.language.arabic {
+  font-family: var(--font-arabic);
+}
+
+.language[aria-pressed='true'] {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.signIn {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+  width: 520px;
+  padding: 72px 56px var(--space-12);
+  background: var(--color-bg-surface);
+  border-inline-start: 1px solid var(--color-border-default);
+}
+
+.heading {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+.error {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--color-status-danger-solid);
+}
+
+.rule {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--color-border-default);
+}

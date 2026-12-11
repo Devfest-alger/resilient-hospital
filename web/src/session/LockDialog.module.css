@@ -1,0 +1,37 @@
+.dialog {
+  width: 440px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-none);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+}
+
+.dialog::backdrop {
+  background: var(--neutral-1000);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+  padding: var(--space-8);
+}
+
+.heading {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.person {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.error {
+  font-weight: 600;
+  color: var(--color-status-danger-solid);
+}
