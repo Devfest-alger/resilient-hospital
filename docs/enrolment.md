@@ -9,7 +9,8 @@ Two things admit a member:
 
 **Never decide who is calling from the Nebula address alone.** Any hospital's
 authority can issue any address. The keys in the signed list identify a caller
-(#7).
+(#7). A machine with a valid Nebula certificate but a key outside the list is
+refused, and `make up` checks it on the running demo (#22).
 
 ```mermaid
 sequenceDiagram
