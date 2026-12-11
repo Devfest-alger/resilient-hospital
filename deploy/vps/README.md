@@ -9,8 +9,8 @@ sends the code to the VPS, which runs `demo/up.sh` unchanged.
 | B | https://b.hospital.158-220-96-3.sslip.io |
 | C | https://c.hospital.158-220-96-3.sslip.io |
 
-A demo password (user `demo`) comes first, then the app's own sign-in. Ask
-the team for the demo password. The accounts are on the VPS in
+The app's own sign-in protects each site (invented staff accounts). The
+accounts are on the VPS in
 `/opt/apps/resilient-hospital/src/demo/network/generated/credentials.md`.
 
 ## How it works
@@ -19,6 +19,8 @@ the team for the demo password. The accounts are on the VPS in
   copied files to the program's user (65532), as rootless Podman does.
 - `compose.vps.yaml` adds each gateway to the VPS's `web` network, so the
   shared Caddy reaches it. Caddy checks each hospital's own authority.
+  Edit the shared Caddyfile in place (`tee`, not `sed -i`): Caddy mounts the
+  file itself, so a replaced file is not seen until Caddy restarts.
 - `deploy-remote` is the only thing the deploy key can run (a forced SSH
   command). It keeps `generated/` (keys, accounts) between deploys. It is
   installed by hand at `/opt/apps/resilient-hospital/bin/`.

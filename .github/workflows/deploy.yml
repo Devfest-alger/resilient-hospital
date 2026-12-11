@@ -43,5 +43,5 @@ jobs:
           for h in a b c; do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$h.hospital.158-220-96-3.sslip.io/")
             echo "$h: $code"
-            [ "$code" = 401 ] || exit 1 # Caddy asks for the demo password first
+            [ "$code" = 200 ] || exit 1
           done
