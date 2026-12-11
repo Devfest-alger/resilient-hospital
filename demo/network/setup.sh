@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Prepares the three hospitals: hospital A's nodes, B and C, each hospital's
+# Nebula authority and certificate, and the signed list that says which
+# authorities to trust. Safe to run again: existing keys are kept.
+#
+# The keys are throwaway demo keys, in the git-ignored generated/ folder.
+set -euo pipefail
+cd "$(dirname "$0")"
+here=$(pwd)
+IMAGE=localhost/resilient-hospital:dev
+NEBULA=localhost/nebula:1.12.0
+HELPER=docker.io/library/golang:1.27.5-alpine # already pulled by the build
+
+../hospital-a/setup.sh >/dev/null # also builds the program's image
+podman image exists "$NEBULA" || podman build -q -t "$NEBULA" ../../spike/nebula >/dev/null
+podman build -q -t localhost/nebula-perimeter:1.12.0 . >/dev/null
+mkdir -p generated
+
+# B and C: one node each, with every department.
+for h in b c; do
+	H=$(echo "$h" | tr bc BC)
+	if ! podman volume exists "hospital-$h-tls"; then
+		podman volume create "hospital-$h-tls" >/dev/null
+		podman run --rm -v "hospital-$h-tls:/var/lib/hospital" "$IMAGE" \
+			https init -hospital "$H" -names localhost,127.0.0.1 -dir /var/lib/hospital >/dev/null
+		podman run --rm -v "hospital-$h-tls:/pki" "$HELPER" rm /pki/ca-key.pem
+	fi
+	podman run --rm -v "hospital-$h-tls:/pki:ro" "$HELPER" cat /pki/ca.pem >"generated/ca-$h.pem"
+	cat >"generated/$h.yaml" <<YML
+# Written by setup.sh. Invented data only.
+hospital: $H
+departments: [admission, maternity, laboratory, pharmacy, radiology, surgery]
+gateway: true
+listen: ":8080"
+tls: { cert: /etc/hospital/tls/server.pem, key: /etc/hospital/tls/server-key.pem }
+data: /var/lib/hospital
+network: /etc/hospital/network.yaml    # Nebula: not read yet
+YML
+done
+
+# Run the program on files in generated/. Rootless: root is you.
+hospital() {
+	podman run --rm --network none --user 0 --security-opt label=disable -v "$here/generated:/w" "$IMAGE" "$@"
+}
+enrol() {
+	# The demo keys are throwaway: drop the warning about drives without permissions.
+	../../scripts/enrol.sh "$@" 2>&1 >/dev/null | { grep -v 'WARNING: others can read' >&2 || true; }
+}
+
+if [ ! -f generated/network.signed ]; then
+	n=0
+	draft=$'version: 1\nfounders: [A, B, C]\nmembers:'
+	for H in A B C; do
+		n=$((n + 1))
+		rm -rf "generated/$H" "generated/authority-$H" "generated/$H.key"
+		enrol authority "$H" "generated/authority-$H"
+		enrol key "generated/$H"
+		enrol sign "generated/authority-$H" "generated/$H/host.pub" "$H" "10.42.$n.1" hospital "generated/$H/host.crt"
+		keys=$(hospital directory keygen -name "$H" -out /w)
+		draft+=$'\n'"  - name: $H
+    type: hospital
+    address: 10.42.$n.1
+    range: 10.42.$n.0/24
+    nebula_ca_file: authority-$H/ca.crt"
+		draft+=$'\n'"$(echo "$keys" | sed 's/^/    /')"
+	done
+	echo "$draft" >generated/draft.yaml
+	hospital directory create -draft /w/draft.yaml -out /w/unsigned >/dev/null
+	hospital directory sign -file /w/unsigned -key /w/A.key >/dev/null
+	hospital directory sign -file /w/unsigned -key /w/B.key >/dev/null
+	mv generated/unsigned generated/network.signed
+fi
+
+# Each node's trusted authorities come from the list, checked as a node would.
+fp=$(hospital directory show -file /w/network.signed | sed -n 's/^fingerprint: //p' | tr -d '\r')
+for H in A B C; do
+	hospital directory import -data "/w/data-$H" -file /w/network.signed -fingerprint "$fp" >/dev/null
+	hospital directory nebula-ca -data "/w/data-$H" >"generated/$H/trusted.crt"
+done
+
+# A and B are the lighthouses. Everyone knows where they are.
+config() { # hospital, true if lighthouse, other lighthouses
+	{
+		echo "pki: { ca: /etc/nebula/trusted.crt, cert: /etc/nebula/host.crt, key: /etc/nebula/host.key }"
+		echo 'static_host_map:'
+		echo '  "10.42.1.1": ["10.89.44.11:4242"]'
+		echo '  "10.42.2.1": ["10.89.44.12:4242"]'
+		echo '  "10.42.3.1": ["10.89.44.13:4242"]'
+		echo "lighthouse: { am_lighthouse: $2, hosts: [$3] }"
+		echo 'listen: { host: 0.0.0.0, port: 4242 }'
+		echo 'tun: { dev: nebula1 }'
+		echo 'firewall:'
+		echo '  outbound: [{ port: any, proto: any, host: any }]'
+		echo '  inbound: [{ port: any, proto: icmp, host: any }] # ports open in #6'
+	} >"generated/$1/config.yml"
+}
+config A true ''
+config B true ''
+config C false '"10.42.1.1", "10.42.2.1"'
+
+echo "Three hospitals are ready."

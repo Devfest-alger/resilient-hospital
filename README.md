@@ -34,6 +34,43 @@ curl --cacert generated/ca.pem https://127.0.0.1:18082/api/departments/status   
 podman compose start a-gateway a-pharmacy
 ```
 
+### Three hospitals on one Nebula network
+
+Needs Podman with `podman compose`, `make`, `bash` and `curl`: see
+[SETUP.md](SETUP.md).
+
+```sh
+make up        # builds, makes throwaway keys, starts A, B and C, checks them
+make stop-b    # hospital B disappears; A and C go on
+make start-b
+make check     # also stops each lighthouse in turn
+make down      # keeps keys and data
+```
+
+```mermaid
+flowchart LR
+    subgraph A["Hospital A"]
+        AD[6 department nodes] <--> AG[gateway] --- AN["Nebula 10.42.1.1<br/>lighthouse"]
+    end
+    subgraph B["Hospital B"]
+        BG[one node] --- BN["Nebula 10.42.2.1<br/>lighthouse"]
+    end
+    subgraph C["Hospital C"]
+        CG[one node] --- CN["Nebula 10.42.3.1"]
+    end
+    AN <--> BN
+    BN <--> CN
+    AN <--> CN
+```
+
+Screens, from this computer only: A <https://127.0.0.1:18080>, B on port 18180,
+C on 18280. The program does not send anything between hospitals yet (#7).
+
+The three Nebula containers share one pretend internet. Each closes everything
+there except Nebula's UDP port 4242, as a hospital's firewall would
+(`demo/network/perimeter.sh`). If a gateway is restarted on its own, restart its
+Nebula container too, or the rule is missing: `make stop-b start-b` does both.
+
 ### How nodes keep in step
 
 - Each node saves its own actions as numbered events in its database, in the

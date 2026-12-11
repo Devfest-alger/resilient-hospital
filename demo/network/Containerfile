@@ -1,0 +1,7 @@
+# The demo's Nebula, with the packet filter that stands in for a hospital's
+# firewall. Needs localhost/nebula:1.12.0, built from spike/nebula.
+FROM localhost/nebula:1.12.0
+RUN apk add --no-cache nftables
+COPY perimeter.sh /usr/local/bin/perimeter
+RUN chmod 755 /usr/local/bin/perimeter
+ENTRYPOINT ["/usr/local/bin/perimeter"]

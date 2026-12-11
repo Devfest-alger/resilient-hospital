@@ -18,31 +18,31 @@ x-node: &node
 services:
   a-gateway:
     <<: *node
-    volumes: ["./generated/gateway.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "gateway:/var/lib/hospital"]
+    volumes: ["./generated/gateway.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "gateway:/var/lib/hospital"]
     ports: ["127.0.0.1:18080:8080"]
   a-admission:
     <<: *node
-    volumes: ["./generated/admission.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "admission:/var/lib/hospital"]
+    volumes: ["./generated/admission.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "admission:/var/lib/hospital"]
     ports: ["127.0.0.1:18081:8080"]
   a-maternity:
     <<: *node
-    volumes: ["./generated/maternity.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "maternity:/var/lib/hospital"]
+    volumes: ["./generated/maternity.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "maternity:/var/lib/hospital"]
     ports: ["127.0.0.1:18082:8080"]
   a-laboratory:
     <<: *node
-    volumes: ["./generated/laboratory.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "laboratory:/var/lib/hospital"]
+    volumes: ["./generated/laboratory.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "laboratory:/var/lib/hospital"]
     ports: ["127.0.0.1:18083:8080"]
   a-pharmacy:
     <<: *node
-    volumes: ["./generated/pharmacy.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "pharmacy:/var/lib/hospital"]
+    volumes: ["./generated/pharmacy.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "pharmacy:/var/lib/hospital"]
     ports: ["127.0.0.1:18084:8080"]
   a-radiology:
     <<: *node
-    volumes: ["./generated/radiology.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "radiology:/var/lib/hospital"]
+    volumes: ["./generated/radiology.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "radiology:/var/lib/hospital"]
     ports: ["127.0.0.1:18085:8080"]
   a-surgery:
     <<: *node
-    volumes: ["./generated/surgery.yaml:/etc/hospital/config.yaml:ro", "tls:/etc/hospital/tls:ro", "surgery:/var/lib/hospital"]
+    volumes: ["./generated/surgery.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "surgery:/var/lib/hospital"]
     ports: ["127.0.0.1:18086:8080"]
 
 networks:
