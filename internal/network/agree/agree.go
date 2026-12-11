@@ -170,7 +170,12 @@ func (a *Agreement) Run(ctx context.Context) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("agreement: %w", err)
 	}
-	a.before.Store(old)
+	took, err := tookPart(bolt, snaps)
+	if err != nil {
+		return fmt.Errorf("agreement: %w", err)
+	}
+	// Started but nothing agreed (#102): the others may still start too.
+	a.before.Store(took || a.recovering.Load())
 	a.ready.Store(true)
 
 	var voters []string
@@ -216,6 +221,18 @@ func (a *Agreement) Run(ctx context.Context) error {
 	<-ctx.Done()
 	a.entries.stop()
 	return r.Shutdown().Error()
+}
+
+// tookPart reports whether a hospital's disk holds more than the first list of
+// voters. Nothing can be agreed without a leader, and a leader's first act is
+// to write an entry after that list, on itself and then on most hospitals.
+func tookPart(logs raft.LogStore, snaps raft.SnapshotStore) (bool, error) {
+	last, err := logs.LastIndex()
+	if err != nil {
+		return false, err
+	}
+	kept, err := snaps.List()
+	return last > 1 || len(kept) > 0, err
 }
 
 // begin decides how a hospital with nothing on its disk starts. Either nobody
@@ -287,13 +304,14 @@ func (a *Agreement) catchUp(ctx context.Context, r *raft.Raft) {
 	tick := time.NewTicker(a.opt.Every)
 	defer tick.Stop()
 	var until uint64
+	asked := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
-		if until == 0 {
+		if !asked {
 			_, leader := r.LeaderWithID()
 			if leader == "" || string(leader) == a.name {
 				continue
@@ -302,8 +320,11 @@ func (a *Agreement) catchUp(ctx context.Context, r *raft.Raft) {
 				a.log.Warn("catching up", "error", err)
 				continue
 			}
+			asked = true
 		}
-		if until == 0 || r.AppliedIndex() < until {
+		// What is saved, not what Raft has handed over: Raft counts an entry
+		// applied before it is saved (#102).
+		if saved, err := a.entries.saved(ctx); err != nil || saved < until {
 			continue
 		}
 		if err := os.Remove(a.marker()); err != nil {
@@ -483,11 +504,17 @@ func (a *Agreement) routes() {
 			answer(w, nil, errors.New("not started"))
 			return
 		}
+		// The Barrier returns once everything agreed before it is saved
+		// here: then what is saved here is everything agreed.
 		err := r.VerifyLeader().Error()
 		if err == nil {
 			err = r.Barrier(5 * time.Second).Error()
 		}
-		answer(w, r.CommitIndex(), err)
+		var saved uint64
+		if err == nil {
+			saved, err = a.entries.saved(req.Context())
+		}
+		answer(w, saved, err)
 	})
 	a.peer.Handle("POST /peer/agreement/entries", func(w http.ResponseWriter, req *http.Request, caller string) {
 		entry, err := io.ReadAll(http.MaxBytesReader(w, req.Body, MaxEntry+1))

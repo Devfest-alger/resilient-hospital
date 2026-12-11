@@ -86,12 +86,13 @@ type net3 struct {
 	dirs map[string]string
 	up   map[string]*Agreement
 	halt map[string]func()
+	hold map[string]chan struct{} // entries wait for it before being saved
 }
 
 func hospitals(t *testing.T, tune func(*raft.Config), start ...string) *net3 {
 	t.Helper()
 	n := &net3{t: t, tune: tune, list: signedList(t, "A", "B", "C"),
-		at: map[string]string{}, dirs: map[string]string{}, up: map[string]*Agreement{}, halt: map[string]func(){}}
+		at: map[string]string{}, dirs: map[string]string{}, up: map[string]*Agreement{}, halt: map[string]func(){}, hold: map[string]chan struct{}{}}
 	for _, h := range []string{"A", "B", "C"} {
 		n.dirs[h] = t.TempDir()
 	}
@@ -133,6 +134,9 @@ func (n *net3) start(h string) {
 	if err != nil {
 		n.t.Fatal(err)
 	}
+	n.mu.Lock()
+	a.entries.hold = n.hold[h]
+	n.mu.Unlock()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		n.t.Fatal(err)
