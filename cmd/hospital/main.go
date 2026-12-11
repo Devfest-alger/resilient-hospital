@@ -6,6 +6,7 @@
 //	hospital peer hello ...      ask another hospital who it is
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain
+//	hospital staff init ...      create the first administrator
 package main
 
 import (
@@ -28,6 +29,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/lanhttps"
 	"github.com/Devfest-alger/resilient-hospital/internal/node"
 	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
+	"github.com/Devfest-alger/resilient-hospital/web"
 )
 
 func main() {
@@ -42,6 +44,8 @@ func main() {
 		err = runHTTPS(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
 		err = runAudit(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "staff" {
+		err = runStaff(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	} else {
 		err = run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	}
@@ -233,7 +237,7 @@ func serve(ctx context.Context, servers ...served) error {
 	return errors.Join(errs...)
 }
 
-// routes returns the screens' port: health, and the node's API.
+// routes returns the screens' port: health, the screens and the node's API.
 func routes(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	// Says only that the program is alive: anyone who reaches the port can read it.
@@ -241,6 +245,7 @@ func routes(api http.Handler) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "ok\n")
 	})
+	web.Routes(mux)
 	if api != nil {
 		mux.Handle("/api/", api)
 	}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connexion</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<main>
+  <p class="banner">Données inventées uniquement · <bdi lang="ar">بيانات وهمية فقط</bdi></p>
+
+  <form id="sign-in">
+    <h1>Connexion · <bdi lang="ar">تسجيل الدخول</bdi></h1>
+    <label>Numéro · <bdi lang="ar">الرقم</bdi> <input name="id" autocomplete="username" required></label>
+    <label>Mot de passe · <bdi lang="ar">كلمة المرور</bdi> <input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Entrer · <bdi lang="ar">دخول</bdi></button>
+    <p role="alert"></p>
+  </form>
+
+  <section id="signed-in" hidden>
+    <h1 id="name"></h1>
+    <p id="roles"></p>
+    <button id="sign-out">Se déconnecter · <bdi lang="ar">تسجيل الخروج</bdi></button>
+
+    <form id="staff" hidden>
+      <h2>Nouveau compte · <bdi lang="ar">حساب جديد</bdi></h2>
+      <label>Numéro · <bdi lang="ar">الرقم</bdi> <input name="id" placeholder="staff-017" required></label>
+      <label>Nom · <bdi lang="ar">الاسم</bdi> <input name="name" required></label>
+      <label>Mot de passe (10 caractères) · <bdi lang="ar">كلمة المرور</bdi> <input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+      <label>Fonction · <bdi lang="ar">الوظيفة</bdi>
+        <select name="role">
+          <option value="nurse:maternity">Infirmière ou sage-femme, maternité</option>
+          <option value="nurse:surgery">Infirmier, chirurgie</option>
+          <option value="doctor:maternity">Médecin, maternité</option>
+          <option value="doctor:surgery">Médecin, chirurgie</option>
+          <option value="admission_clerk:admission">Agent d'admission</option>
+          <option value="lab_technician:laboratory">Technicien de laboratoire</option>
+          <option value="lab_doctor:laboratory">Médecin biologiste</option>
+          <option value="pharmacist:pharmacy">Pharmacien</option>
+          <option value="radiology_staff:radiology">Radiologie</option>
+          <option value="guard_director:gateway">Directeur de garde</option>
+          <option value="administrator:gateway">Administrateur</option>
+        </select>
+      </label>
+      <button>Créer · <bdi lang="ar">إنشاء</bdi></button>
+      <p role="alert"></p>
+    </form>
+  </section>
+</main>
+<script src="/web/session.js"></script>
+<script src="/web/page.js"></script>
+</body>
+</html>
