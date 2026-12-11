@@ -5,6 +5,8 @@ The product is Wasl / وصل. Invented data only.
 
 The screens follow the backend's model: **requests between departments** (`spec.md`, `docs/requests.md`), and a shared file between hospitals. They do not follow the PRD v0.1 referrals between hospitals; that model is dropped.
 
+Figma file `UTsfeyhKOYt67AGeUFMHIT` starts with "Lisez-moi · guide développeurs" (194:59): page contents, decisions, common rules, error codes, the screen-to-route table (real or simulated) and open questions. Pages: 1 · Fondations, 2 · Composants, 3 · Écrans par parcours, 4 · Fiche d'évacuation imprimée. Foundations section 01 is the request-state table (§8).
+
 ## 1. Where it lives and how it ships
 
 - The Vite project sits in `web/`, next to `web.go`.
@@ -71,7 +73,9 @@ There is no UI kit and no CSS framework: plain CSS modules on tokens. There is n
 
 - **Texts:** `src/i18n/fr.ts` and `ar.ts`, with the same keys. A missing key in either language fails the build.
 
-## 5. Components (Figma library, round 6)
+## 5. Components (Figma frame "Composants" 103:810)
+
+Each set's description is readable in Dev mode.
 
 | Code | Figma set | Variants | Built in |
 |---|---|---|---|
@@ -79,20 +83,20 @@ There is no UI kit and no CSS framework: plain CSS modules on tokens. There is n
 | `ConnectionBanner` | 104:909 | Department down, Gateway down, Hospitals unreachable (amber), Cannot save (red), Back online (green, stays until "Compris") × FR/AR | #37 |
 | `Button`, `Field` | 47:533, 47:593 | Primary, Secondary, Danger, Ghost | #37 |
 | `Logo` | 108:192 | The SVG from `design-rounds/logo/` | #37 |
-| `RequestStatus` | Request status · r6 156:1199 | See §8 | #85 |
+| `RequestStatus` | Request status 156:1199 | See §8 | #85 |
 | `FileStatus` | File status 155:1268 | Shared-file labels | S6 |
-| `BedStatus` | Bed status · r6 166:4064 | Free, Used, To clean, Closed | S5 |
+| `BedStatus` | Bed status 166:4064 | Free, Used, To clean, Closed | S5 |
 | `LastHeard` | 107:869 | Fresh, Stale (> 15 min), Unreachable | #87 |
 | `Allergy` | 112:952 | Known (+ who and when), None known, Not recorded | #85 |
 | `PatientStrip` | 112:1085 | NIN, Temporary | #85 |
 | `WorkListHeader`, `WorkListRow` | 117:1327, 115:1045 | Default, Hover, Selected × FR/AR | #85 |
 | `SectionLabel`, icons | 46:536, 25:* | | as needed |
 
-The round 5 sets built on referrals (Referral card, Receipt, Queue item, state glyphs 103:833 and 103:916) are not used.
+The sets built on referrals are not used. State glyph 103:833 is used only for its Declined cross, in the field error.
 
 ## 6. Screen order
 
-The screens sit on Figma page 1:4, one section per flow, numbered left to right. Frame IDs below stay valid.
+The screens sit on page 3 · Écrans par parcours (1:4), one section per flow, numbered left to right. Each section has a "Note dev" with its routes and what is simulated. Frame IDs below stay valid.
 
 | Section | Flow | Screens |
 |---|---|---|
