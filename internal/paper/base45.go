@@ -1,52 +1,81 @@
+// Package paper turns an entry into the text of the QR code printed on the
+// transfer form, and back. The chain is the European health certificate's:
+//
+//	text = "H1:" + base45(zlib(entry))
+//
+// It only carries bytes. The entry inside is signed and locked (envelope), and
+// is checked like any other once it is read back.
 package paper
 
-// base45 encoding table (RFC 9039)
-var b45tab = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZdeqp"
+import (
+	"errors"
+	"strings"
+)
 
-// Encode encodes bytes to base45 string per RFC 9039.
+// alphabet is the 45 characters of RFC 9039. A QR code stores them in its
+// compact "alphanumeric" mode, and every scanner reads them.
+const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+
+var ErrBase45 = errors.New("paper: not valid base45")
+
+var values = func() (v [256]int8) {
+	for i := range v {
+		v[i] = -1
+	}
+	for i := range len(alphabet) {
+		v[alphabet[i]] = int8(i)
+	}
+	return v
+}()
+
+// Encode writes bytes as base45 (RFC 9039): each 2 bytes become 3 characters,
+// a last single byte becomes 2. The least significant character comes first.
 func Encode(b []byte) string {
-	n := len(b)
-	if n == 0 {
-		return ""
+	var s strings.Builder
+	s.Grow((len(b)/2)*3 + 2)
+	for i := 0; i+1 < len(b); i += 2 {
+		n := int(b[i])<<8 | int(b[i+1])
+		s.WriteByte(alphabet[n%45])
+		s.WriteByte(alphabet[n/45%45])
+		s.WriteByte(alphabet[n/(45*45)])
 	}
-
-	var s string
-
-	// Process full groups of 3 bytes -> 4 base45 digits
-	// 45^4 = 4,100,625 > 2^24 = 16,777,216, so 3 bytes -> 4 base45 digits
-	full := n / 3
-	rem := n % 3
-
-	for i := 0; i < full; i++ {
-		v := uint32(b[i*3])<<16 | uint32(b[i*3+1])<<8 | uint32(b[i*3+2])
-		// Extract 4 base45 digits from 24-bit value
-		// Since 45^4 > 2^24, we can use integer division/modulo
-		d1 := v / (45 * 45 * 45)  // v / 91125
-		v %= 45 * 45 * 45
-		d2 := v / (45 * 45)       // v / 2025
-		v %= 45 * 45              // v / 45
-		d3 := v / 45
-		d4 := v % 45
-		s += string(b45tab[d1]) + string(b45tab[d2]) + string(b45tab[d3]) + string(b45tab[d4])
+	if len(b)%2 == 1 {
+		n := int(b[len(b)-1])
+		s.WriteByte(alphabet[n%45])
+		s.WriteByte(alphabet[n/45])
 	}
+	return s.String()
+}
 
-	// Handle remaining bytes
-	switch rem {
-	case 1:
-		// 1 byte -> 2 base45 digits (45^2 = 2025 > 256)
-		v := uint32(b[full*3])
-		d1 := v / 45
-		d2 := v % 45
-		s += string(b45tab[d1]) + string(b45tab[d2])
-	case 2:
-		// 2 bytes -> 3 base45 digits (45^3 = 91125 > 65536)
-		v := uint32(b[full*3])<<8 | uint32(b[full*3+1])
-		d1 := v / (45 * 45)   // v / 2025
-		v %= 45 * 45
-		d2 := v / 45
-		d3 := v % 45
-		s += string(b45tab[d1]) + string(b45tab[d2]) + string(b45tab[d3])
+// Decode reads base45. Anything that Encode could not have written is refused:
+// a character outside the alphabet, a lone last character, or a group too large
+// for its bytes.
+func Decode(s string) ([]byte, error) {
+	if len(s)%3 == 1 {
+		return nil, ErrBase45
 	}
-
-	return s
+	out := make([]byte, 0, len(s)/3*2+1)
+	for i := 0; i < len(s); i += 3 {
+		group := s[i:min(i+3, len(s))]
+		n := 0
+		for j := len(group) - 1; j >= 0; j-- {
+			v := values[group[j]]
+			if v < 0 {
+				return nil, ErrBase45
+			}
+			n = n*45 + int(v)
+		}
+		if len(group) == 3 {
+			if n > 0xffff {
+				return nil, ErrBase45
+			}
+			out = append(out, byte(n>>8), byte(n))
+		} else {
+			if n > 0xff {
+				return nil, ErrBase45
+			}
+			out = append(out, byte(n))
+		}
+	}
+	return out, nil
 }
