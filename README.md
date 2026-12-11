@@ -111,6 +111,10 @@ A patient's shared file is built on it, sealed so only the hospitals with
 access read it: see [docs/shared-file.md](docs/shared-file.md). Check it on the
 demo with `./demo/network/check_shared.sh`.
 
+To watch the three hospitals talk, and cut one with a switch, open the test
+page at http://127.0.0.1:8081/side.html after `make up`:
+see [docs/test-page.md](docs/test-page.md).
+
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 

@@ -7,6 +7,8 @@
 # except Nebula's own port (perimeter.sh).
 #
 # Screens over HTTPS, from this computer only: A 18080, B 18180, C 18280.
+# Test page (#24), plain HTTP, invented data only: A 8081, B 8082, C 8083;
+# all three side by side at http://127.0.0.1:8081/side.html.
 name: hospitals
 
 x-gateway: &gateway
@@ -27,6 +29,7 @@ services:
     container_name: hospitals-a-gateway
     sysctls: { net.ipv4.ping_group_range: "0 0" }
     volumes: ["../network/generated/a-network.yaml:/etc/hospital/network.yaml:ro,z"]
+    ports: ["127.0.0.1:8081:8090"] # the test page (#24)
     networks:
       hospital-a: { ipv4_address: 10.89.45.250 } # where its departments reach it
       internet: { ipv4_address: 10.89.44.11 }
@@ -34,7 +37,7 @@ services:
     <<: *gateway
     container_name: hospitals-b-gateway
     volumes: ["../network/generated/b.yaml:/etc/hospital/config.yaml:ro,z", "../network/generated/b-network.yaml:/etc/hospital/network.yaml:ro,z", "tls-b:/etc/hospital/tls:ro", "gateway-b:/var/lib/hospital"]
-    ports: ["127.0.0.1:18180:8080"]
+    ports: ["127.0.0.1:18180:8080", "127.0.0.1:8082:8090"]
     networks:
       hospital-b: {}
       internet: { ipv4_address: 10.89.44.12 }
@@ -42,7 +45,7 @@ services:
     <<: *gateway
     container_name: hospitals-c-gateway
     volumes: ["../network/generated/c.yaml:/etc/hospital/config.yaml:ro,z", "../network/generated/c-network.yaml:/etc/hospital/network.yaml:ro,z", "tls-c:/etc/hospital/tls:ro", "gateway-c:/var/lib/hospital"]
-    ports: ["127.0.0.1:18280:8080"]
+    ports: ["127.0.0.1:18280:8080", "127.0.0.1:8083:8090"]
     networks:
       hospital-c: {}
       internet: { ipv4_address: 10.89.44.13 }
