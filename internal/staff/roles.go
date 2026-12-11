@@ -15,20 +15,23 @@ const (
 	ManageBackups Action = "backups.manage"
 	ViewAudit     Action = "audit.view"
 
-	ReadIdentity  Action = "patient.identity.read" // who the patient is, and their stay
-	ReadClinical  Action = "patient.clinical.read" // results, diagnoses, care notes
-	Register      Action = "patient.register"
-	WriteStay     Action = "stay.write"
-	WriteBeds     Action = "beds.write"
-	Appointments  Action = "appointments.write"
-	WriteCare     Action = "care.write"
-	MakeRequest   Action = "request.create"
-	ShareFile     Action = "file.share"
-	AskTransfer   Action = "transfer.create"
-	ConfirmMove   Action = "transfer.confirm"
-	GiveMedicine  Action = "medicine.give"
-	Collect       Action = "specimen.collect"
-	AcceptPatient Action = "handover.accept"
+	ReadIdentity Action = "patient.identity.read" // who the patient is, and their stay
+	ReadClinical Action = "patient.clinical.read" // results, diagnoses, care notes
+	Register     Action = "patient.register"
+	// OpenProvisional opens a patient with no papers. Only in maternity,
+	// which is also the emergency (M1-02): see CanIn.
+	OpenProvisional Action = "patient.provisional"
+	WriteStay       Action = "stay.write"
+	WriteBeds       Action = "beds.write"
+	Appointments    Action = "appointments.write"
+	WriteCare       Action = "care.write"
+	MakeRequest     Action = "request.create"
+	ShareFile       Action = "file.share"
+	AskTransfer     Action = "transfer.create"
+	ConfirmMove     Action = "transfer.confirm"
+	GiveMedicine    Action = "medicine.give"
+	Collect         Action = "specimen.collect"
+	AcceptPatient   Action = "handover.accept"
 
 	ReceiveSpecimen Action = "specimen.receive"
 	EnterResult     Action = "result.enter"
@@ -60,9 +63,9 @@ var roles = map[string]role{
 	"admission_clerk": {[]string{"admission"},
 		[]Action{ReadIdentity, Register, WriteStay, WriteBeds, Appointments}},
 	"doctor": {[]string{"maternity", "surgery"},
-		[]Action{ReadIdentity, ReadClinical, WriteCare, MakeRequest, ShareFile, AskTransfer}},
+		[]Action{ReadIdentity, ReadClinical, WriteCare, MakeRequest, ShareFile, AskTransfer, OpenProvisional}},
 	"nurse": {[]string{"maternity", "surgery"}, // and midwife
-		[]Action{ReadIdentity, ReadClinical, WriteCare, GiveMedicine, Collect, AcceptPatient}},
+		[]Action{ReadIdentity, ReadClinical, WriteCare, GiveMedicine, Collect, AcceptPatient, OpenProvisional}},
 	"lab_technician": {[]string{"laboratory"},
 		[]Action{ReadIdentity, ReceiveSpecimen, EnterResult}},
 	"lab_doctor": {[]string{"laboratory"},

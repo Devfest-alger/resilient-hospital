@@ -128,6 +128,10 @@ refuses everyone.
 - The gateway keeps a copy of every event. A department machine that lost its
   disk starts again with the same key and recovers its events from the gateway.
 
+## Patients
+
+Register, search, provisional patients and duplicates: [docs/patients.md](docs/patients.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).

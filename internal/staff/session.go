@@ -47,6 +47,11 @@ type Person struct {
 // Can reports whether the person may do something here.
 func (p Person) Can(a Action) bool { return can(p.Roles, a) }
 
+// CanIn reports whether a role the person holds in that department allows it.
+func (p Person) CanIn(a Action, department string) bool {
+	return can(slices.DeleteFunc(slices.Clone(p.Roles), func(r RoleIn) bool { return r.Department != department }), a)
+}
+
 func (p Person) roleNames() string {
 	var names []string
 	for _, r := range p.Roles {

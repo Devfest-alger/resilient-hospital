@@ -1,0 +1,177 @@
+// Package hospital is the work of one hospital: patients now, then requests
+// and stays. Every change is an event in the node's feed, saved in the same
+// transaction as the change, and applied the same way on every node that
+// receives it. Each kind of event is accepted only from the department the
+// shared contracts name as its writer.
+package hospital
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Devfest-alger/resilient-hospital/internal/audit"
+	"github.com/Devfest-alger/resilient-hospital/internal/config"
+	"github.com/Devfest-alger/resilient-hospital/internal/feed"
+	"github.com/Devfest-alger/resilient-hospital/internal/staff"
+)
+
+var (
+	ErrInvalid  = errors.New("invalid")
+	ErrNotFound = errors.New("not found")
+	// ErrNotHere: this node does not run the department, or the person has
+	// no role in it.
+	ErrNotHere = errors.New("not here")
+)
+
+// Auditor records refusals. audit.Log is one.
+type Auditor interface {
+	Append(ctx context.Context, r audit.Record) (audit.Line, error)
+}
+
+// Service is the hospital work of one node.
+type Service struct {
+	db     *sql.DB
+	log    *feed.Log
+	staff  *staff.Service
+	audit  Auditor
+	here   []string // the departments this node runs
+	logger *slog.Logger
+	now    func() time.Time
+}
+
+// New makes the service of the node described by cfg.
+func New(cfg *config.Config, db *sql.DB, log *feed.Log, st *staff.Service, a Auditor, logger *slog.Logger) *Service {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: db, log: log, staff: st, audit: a, here: slices.Clone(cfg.Departments), logger: logger, now: time.Now}
+}
+
+// Apply runs in the transaction that saves an event from another node.
+func (s *Service) Apply(ctx context.Context, tx *sql.Tx, e feed.Event) error {
+	if !strings.HasPrefix(e.Type, "patient.") {
+		return nil
+	}
+	// A department node runs the one department it is named after. A gateway
+	// of a hospital split into nodes runs none, so it writes no patient.
+	_, node, _, err := feed.ParseSource(e.Source)
+	if err == nil {
+		err = applyPatient(ctx, tx, []string{node}, e)
+	}
+	if err != nil && !errors.Is(err, ErrInvalid) {
+		return err // the database: try again later
+	}
+	if err != nil {
+		// Never accepted, however often it is read. It must not stop the feed.
+		s.logger.Warn("ignored a patient event", "source", e.Source, "seq", e.Seq, "type", e.Type, "err", err)
+	}
+	return nil
+}
+
+// write saves one event and applies it here, in one transaction: exactly what
+// another node will do when it receives it.
+func (s *Service) write(ctx context.Context, by, typ, subject string, data any, check func(tx *sql.Tx) error) (feed.Event, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return feed.Event{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return feed.Event{}, err
+	}
+	defer tx.Rollback()
+	if check != nil {
+		if err := check(tx); err != nil {
+			return feed.Event{}, err
+		}
+	}
+	e, err := s.log.Append(ctx, tx, feed.Draft{Type: typ, By: by, To: config.Departments, Subject: subject, Data: raw})
+	if err != nil {
+		return feed.Event{}, err
+	}
+	if err := applyPatient(ctx, tx, s.here, e); err != nil {
+		return feed.Event{}, err
+	}
+	return e, tx.Commit()
+}
+
+// --- HTTP, in the shape of the shared contracts ---
+
+type failure struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type reply struct {
+	Data  any      `json:"data"`
+	Error *failure `json:"error"`
+}
+
+func send(w http.ResponseWriter, status int, v reply) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func answer(w http.ResponseWriter, data any) { send(w, http.StatusOK, reply{Data: data}) }
+
+func refuse(w http.ResponseWriter, status int, code, message string) {
+	send(w, status, reply{Error: &failure{code, message}})
+}
+
+func (s *Service) fail(w http.ResponseWriter, err error) {
+	var exists *ExistsError
+	switch {
+	case errors.As(err, &exists):
+		send(w, http.StatusConflict, reply{Data: exists.Patient, Error: &failure{"exists", err.Error()}})
+	case errors.Is(err, ErrNotFound):
+		refuse(w, http.StatusNotFound, "not_found", "Not found.")
+	case errors.Is(err, ErrNotHere):
+		refuse(w, http.StatusForbidden, "no_access", "Your role does not allow this here.")
+	case errors.Is(err, ErrInvalid):
+		refuse(w, http.StatusBadRequest, "invalid", err.Error())
+	default:
+		s.logger.Error("hospital", "err", err)
+		refuse(w, http.StatusInternalServerError, "error", "Something went wrong.")
+	}
+}
+
+// deny refuses, and records the refusal as Require does.
+func (s *Service) deny(w http.ResponseWriter, r *http.Request, p staff.Person, a staff.Action) {
+	var roles []string
+	for _, role := range p.Roles {
+		roles = append(roles, role.Role)
+	}
+	if _, err := s.audit.Append(r.Context(), audit.Record{
+		Who: p.ID, Role: strings.Join(roles, ", "), Action: string(a), Decision: audit.Denied, Reason: "the role does not allow it",
+	}); err != nil {
+		s.logger.Error("cannot record a refusal", "err", err)
+	}
+	refuse(w, http.StatusForbidden, "no_access", "Your role does not allow this.")
+}
+
+// read decodes a small JSON body, refusing unknown fields.
+func read(w http.ResponseWriter, r *http.Request, v any) bool {
+	t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+	dec.DisallowUnknownFields()
+	if t != "application/json" || dec.Decode(v) != nil {
+		refuse(w, http.StatusBadRequest, "bad_request", "The request is not valid.")
+		return false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		refuse(w, http.StatusBadRequest, "bad_request", "The request is not valid.")
+		return false
+	}
+	return true
+}
