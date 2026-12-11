@@ -6,6 +6,7 @@
 #   enrol.sh authority <name> <folder>      this hospital's own authority
 #   enrol.sh key <folder>                   this machine's key
 #   enrol.sh sign <authority folder> <host.pub> <name> <address> <group> <out.crt>
+#                  group "-": no group, so no firewall rule lets it in (a relay)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +14,7 @@ image=localhost/nebula:1.12.0
 network=10.42.0.0/16                   # the one network every member is on
 groups=hospital,lab,pharmacy,clinic
 authority_life=17520h                  # 2 years. After that its members drop off
-host_life=8760h                        # 1 year
+host_life=${HOST_LIFE:-8760h}          # 1 year, unless HOST_LIFE says less
 
 usage() {
   sed -n '6,8s/^# *//p' "$0" >&2
@@ -67,15 +68,17 @@ sign)
   [ $# -eq 7 ] || usage
   ca=$(cd "$2" && pwd)
   pub=$3 name=$4 address=$5 group=$6 crt=$7
-  case ",$groups," in *",$group,"*) ;; *) fail "group must be one of $groups" ;; esac
+  case ",$groups,-," in *",$group,"*) ;; *) fail "group must be one of $groups, or -" ;; esac
   case "$group" in *,*) fail "one group only" ;; esac
   case "$address" in */*) fail "address without a /, for example 10.42.4.1" ;; esac
   [ -f "$pub" ] || fail "no public key at $pub"
   in=$(cd "$(dirname "$pub")" && pwd)
   out=$(folder "$(dirname "$crt")")
+  group_opt=(-groups "$group")
+  [ "$group" = - ] && group_opt=()
   nebula_cert -v "$ca:/ca:ro" -v "$in:/in:ro" -v "$out:/out" -- sign \
     -ca-crt /ca/ca.crt -ca-key /ca/ca.key -in-pub "/in/$(basename "$pub")" \
-    -name "$name" -networks "$address/16" -groups "$group" -duration "$host_life" \
+    -name "$name" -networks "$address/16" "${group_opt[@]}" -duration "$host_life" \
     -out-crt "/out/$(basename "$crt")"
   echo "certificate: $out/$(basename "$crt") (send this back)"
   ;;

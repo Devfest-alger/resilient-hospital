@@ -1,10 +1,24 @@
 # Added to the demo on the VPS only (#133): each hospital's gateway also joins
-# the VPS's "web" network, so the shared Caddy can reach its screens. Nothing
-# else changes: Nebula, the departments and the "internet" network stay as in
-# the demo.
+# the VPS's "web" network, so the shared Caddy can reach its screens.
+#
+# The public Nebula lighthouse and relay (LIGHTHOUSE in setup.sh): it sits on
+# the demo's "internet", like the hospitals, and on a second network that can
+# be reached from outside on UDP 4242 only, so laptops elsewhere can join.
 services:
   a-gateway: { networks: { web: {} } }
   b-gateway: { networks: { web: {} } }
   c-gateway: { networks: { web: {} } }
+  lighthouse:
+    image: localhost/nebula-perimeter:1.12.0
+    container_name: hospitals-lighthouse
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    volumes: ["../network/generated/lighthouse:/etc/nebula:ro"]
+    ports: ["4242:4242/udp"]
+    networks:
+      internet: { ipv4_address: 10.89.44.10 }
+      lighthouse-public: {}
 networks:
   web: { external: true }
+  lighthouse-public: {}
