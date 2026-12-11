@@ -43,7 +43,9 @@ func TestARequestFollowsItsStates(t *testing.T) {
 		want string
 	}{
 		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Accept, "", "") }, Accepted},
-		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Step, "collected", "") }, InProgress},
+		{func() (Request, error) {
+			return n.Collected(ctx, "lab-1", r.ID, Specimen{Number: "S-1", CollectedAt: time.Now().Format(time.RFC3339), Collector: "nurse-1"})
+		}, InProgress},
 		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Step, "received", "") }, InProgress},
 		{func() (Request, error) { return n.Act(ctx, "lab-1", r.ID, Done, "", "") }, DoneState},
 	} {

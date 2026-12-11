@@ -117,6 +117,10 @@ type Request struct {
 	CallThem bool   `json:"call_them"`
 	Message  string `json:"message,omitempty"`
 
+	// Laboratory: the specimen, and the result once released (never before).
+	Specimen *Specimen  `json:"specimen,omitempty"`
+	Result   *LabResult `json:"result,omitempty"`
+
 	source string // feed and number of the created event
 	seq    int64
 }
@@ -132,6 +136,10 @@ type requestData struct {
 	Reason   string `json:"reason,omitempty"`
 	// step only:
 	Step string `json:"step,omitempty"`
+	// lab steps: the specimen with collected, the verified values with
+	// released. Nothing else carries them.
+	Specimen *Specimen  `json:"specimen,omitempty"`
+	Result   *LabResult `json:"result,omitempty"`
 }
 
 func cleanText(s string, max int) (string, bool) {
@@ -209,9 +217,20 @@ func (s *Service) Act(ctx context.Context, by, id string, a Action, step, reason
 	if a == Decline && reason == "" {
 		return Request{}, invalid("declining needs a reason")
 	}
-	var r Request
 	d := requestData{Step: step, Reason: reason}
-	_, err := s.writeLater(ctx, by, id, typ, &d, func(tx *sql.Tx) error {
+	return s.work(ctx, by, id, typ, &d, func(_ *sql.Tx, r Request) error {
+		if typ == reqStep && dataStep(r.Kind, step) {
+			return invalid("the %s step has its own call", step)
+		}
+		return nil
+	})
+}
+
+// work writes an event of the department doing the work. prepare may check
+// more, fill in d, or write events of its own first, in the same transaction.
+func (s *Service) work(ctx context.Context, by, id, typ string, d *requestData, prepare func(tx *sql.Tx, r Request) error) (Request, error) {
+	var r Request
+	_, err := s.writeLater(ctx, by, id, typ, d, func(tx *sql.Tx) error {
 		var err error
 		if r, err = loadRequest(ctx, tx, id); err != nil {
 			return err
@@ -220,7 +239,10 @@ func (s *Service) Act(ctx context.Context, by, id string, a Action, step, reason
 			return ErrNotHere
 		}
 		d.Department = r.To
-		if _, ok := next(r, typ, step); !ok {
+		if err := prepare(tx, r); err != nil {
+			return err
+		}
+		if _, ok := next(r, typ, *d); !ok {
 			return invalid("not possible from %s", r.State)
 		}
 		return nil
@@ -293,16 +315,20 @@ func recipientsOf(kind, from, to string) []string {
 
 // next is the state after a worker event, and whether it is allowed.
 // Everyone runs the same rules, so everyone reaches the same state.
-func next(r Request, typ, step string) (Request, bool) {
+func next(r Request, typ string, d requestData) (Request, bool) {
+	step := d.Step
+	if typ != reqStep && (d.Specimen != nil || d.Result != nil) {
+		return r, false
+	}
 	switch {
 	case typ == reqAccepted && r.State == Requested:
 		r.State = Accepted
-	case typ == reqDeclined && r.State == Requested:
+	case typ == reqDeclined && (r.State == Requested || rejectable(r)):
 		r.State = Declined
 	case typ == reqStep && (r.State == Accepted || r.State == InProgress):
 		steps := kinds[r.Kind].steps
 		i := slices.Index(steps, step)
-		if i < 0 || i <= slices.Index(steps, r.Step) {
+		if i < 0 || i <= slices.Index(steps, r.Step) || !stepData(r, step, d) {
 			return r, false
 		}
 		r.State, r.Step = InProgress, step
@@ -416,11 +442,17 @@ func rebuild(ctx context.Context, tx *sql.Tx, id string) (Request, bool, error) 
 			r.CancelAsked = true
 		case byWorker[e.typ] && e.dept == r.To:
 			// Worker events are in the order the worker wrote them.
-			n, ok := next(r, e.typ, e.d.Step)
+			n, ok := next(r, e.typ, e.d)
 			if !ok {
 				continue
 			}
 			r = n
+			if e.d.Specimen != nil {
+				r.Specimen = e.d.Specimen
+			}
+			if e.d.Result != nil {
+				r.Result = e.d.Result
+			}
 			if e.by != "system" {
 				r.WorkerBy, r.WorkerAt = e.by, e.at
 			}
@@ -431,25 +463,46 @@ func rebuild(ctx context.Context, tx *sql.Tx, id string) (Request, bool, error) 
 	}
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO requests (id, patient, kind, from_dept, to_dept, priority, reason, created_at, created_by,
-			created_source, created_seq, state, step, cancel_asked, worker_by, worker_at, decline_reason)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			created_source, created_seq, state, step, cancel_asked, worker_by, worker_at, decline_reason, details)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (id) DO UPDATE SET state = excluded.state, step = excluded.step, cancel_asked = excluded.cancel_asked,
-			worker_by = excluded.worker_by, worker_at = excluded.worker_at, decline_reason = excluded.decline_reason`,
+			worker_by = excluded.worker_by, worker_at = excluded.worker_at, decline_reason = excluded.decline_reason,
+			details = excluded.details`,
 		r.ID, r.Patient, r.Kind, r.From, r.To, r.Priority, r.Reason, r.CreatedAt, r.CreatedBy,
-		r.source, r.seq, r.State, r.Step, r.CancelAsked, r.WorkerBy, r.WorkerAt, r.DeclineReason)
+		r.source, r.seq, r.State, r.Step, r.CancelAsked, r.WorkerBy, r.WorkerAt, r.DeclineReason, details(r))
 	return r, err == nil, err
 }
 
 const requestColumns = `r.id, r.patient, COALESCE(NULLIF(p.name_fr, ''), p.name_ar, ''), COALESCE(p.confirmed, 0), r.kind,
 	r.from_dept, r.to_dept, r.priority, r.reason, r.created_at, r.created_by, r.created_source, r.created_seq,
-	r.state, r.step, r.cancel_asked, r.worker_by, r.worker_at, r.decline_reason
+	r.state, r.step, r.cancel_asked, r.worker_by, r.worker_at, r.decline_reason, r.details
 	FROM requests r LEFT JOIN patients p ON p.id = r.patient`
 
 func scanRequest(row interface{ Scan(...any) error }) (Request, error) {
 	var r Request
+	var extra string
 	err := row.Scan(&r.ID, &r.Patient, &r.PatientName, &r.Confirmed, &r.Kind, &r.From, &r.To, &r.Priority, &r.Reason,
-		&r.CreatedAt, &r.CreatedBy, &r.source, &r.seq, &r.State, &r.Step, &r.CancelAsked, &r.WorkerBy, &r.WorkerAt, &r.DeclineReason)
-	return r, err
+		&r.CreatedAt, &r.CreatedBy, &r.source, &r.seq, &r.State, &r.Step, &r.CancelAsked, &r.WorkerBy, &r.WorkerAt, &r.DeclineReason, &extra)
+	if err != nil {
+		return r, err
+	}
+	var x requestDetails
+	if err := json.Unmarshal([]byte(extra), &x); err != nil {
+		return r, err
+	}
+	r.Specimen, r.Result = x.Specimen, x.Result
+	return r, nil
+}
+
+// requestDetails are the parts of a request that depend on its kind.
+type requestDetails struct {
+	Specimen *Specimen  `json:"specimen,omitempty"`
+	Result   *LabResult `json:"result,omitempty"`
+}
+
+func details(r Request) string {
+	raw, _ := json.Marshal(requestDetails{r.Specimen, r.Result}) // plain structs: cannot fail
+	return string(raw)
 }
 
 func loadRequest(ctx context.Context, q querier, id string) (Request, error) {
