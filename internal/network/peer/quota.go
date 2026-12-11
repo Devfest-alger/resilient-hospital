@@ -31,8 +31,26 @@ type quota struct {
 
 type tally struct {
 	allowed []time.Time // when each request of the last hour was let in, oldest first
-	refused int         // refused since the last log line
+	noise   throttle
+}
+
+// throttle keeps a flood of refusals from becoming a flood of log lines.
+type throttle struct {
+	refused int // refused since the last log line
 	logged  time.Time
+}
+
+// note counts one refusal. It says whether to write a log line now, and how
+// many were refused since the last line.
+func (t *throttle) note(now time.Time) (write bool, refused int) {
+	t.refused++
+	refused = t.refused
+	if t.logged.IsZero() || now.Sub(t.logged) >= logEvery {
+		t.logged = now
+		t.refused = 0
+		return true, refused
+	}
+	return false, refused
 }
 
 func newQuota(limit int) *quota {
@@ -65,13 +83,8 @@ func (q *quota) ask(who string) verdict {
 		t.allowed = append(t.allowed, now)
 		return verdict{ok: true}
 	}
-	t.refused++
-	v := verdict{wait: t.allowed[0].Add(hour).Sub(now), refused: t.refused}
-	if t.logged.IsZero() || now.Sub(t.logged) >= logEvery {
-		v.log = true
-		t.logged = now
-		t.refused = 0
-	}
+	v := verdict{wait: t.allowed[0].Add(hour).Sub(now)}
+	v.log, v.refused = t.noise.note(now)
 	return v
 }
 

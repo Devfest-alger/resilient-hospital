@@ -58,6 +58,8 @@ type Peer struct {
 	routes    map[string]Handler
 	protocols map[string]func(conn net.Conn, caller string)
 	quota     *quota
+	holds     *holds
+	opened    *quota
 }
 
 // Handler answers a request from the hospital called caller.
@@ -80,7 +82,7 @@ func New(name string, key ed25519.PrivateKey, list func() (*directory.List, erro
 	}
 	p := &Peer{name: name, cert: cert, list: list, log: log,
 		routes: map[string]Handler{}, protocols: map[string]func(net.Conn, string){},
-		quota: newQuota(RequestsPerHour)}
+		quota: newQuota(RequestsPerHour), holds: newHolds(ConnectionsPerHospital), opened: newQuota(NewConnectionsPerHour)}
 	p.Handle("GET /peer/hello", p.hello)
 	return p, nil
 }
@@ -133,6 +135,13 @@ func (p *Peer) Handle(pattern string, h Handler) { p.routes[pattern] = h }
 // port in an hour. Call it before Server. The default is RequestsPerHour.
 func (p *Peer) LimitRequests(perHour int) { p.quota = newQuota(perHour) }
 
+// LimitConnections sets how many connections of a protocol one hospital may
+// hold open at once, and open in an hour. Call it before Server. The defaults
+// are ConnectionsPerHospital and NewConnectionsPerHour.
+func (p *Peer) LimitConnections(open, perHour int) {
+	p.holds, p.opened = newHolds(open), newQuota(perHour)
+}
+
 // HandleProtocol gives connections that ask for protocol to h, which owns the
 // connection until it returns. Call it before Server.
 func (p *Peer) HandleProtocol(protocol string, h func(conn net.Conn, caller string)) {
@@ -157,6 +166,11 @@ func (p *Peer) Server() *http.Server {
 				p.log.Warn("peer refused", "from", conn.RemoteAddr(), "reason", err)
 				return
 			}
+			leave, ok := p.admit(conn, caller)
+			if !ok {
+				return
+			}
+			defer leave()
 			h(p.watch(conn, caller), caller)
 		}
 	}

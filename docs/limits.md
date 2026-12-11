@@ -23,6 +23,20 @@ out. Every request to the peer port goes through the same checks.
 - **Nothing is lost.** The sender's queue tries a message again after a `429`
   (`docs/messages.md`).
 
+## Raft connections (#116)
+
+The Raft connections (`hospital-raft/1`) are not requests on those routes, so
+they have their own two limits, counted by the same key name:
+
+- **16 open at once** per hospital. The agreement uses 2 in the demo, including
+  while a hospital is stopped and started, so this is 8 times what it needs.
+- **600 new ones an hour** per hospital. In the demo, the busiest hospital
+  opened 26 in about 12 minutes of stops and restarts.
+- A connection over a limit is closed. It is logged once a minute with the
+  hospital's name and how many were refused, as for requests.
+- A place is freed when its connection ends. A refused connection never takes
+  or frees one.
+
 ## Size
 
 - A message is at most 64 KB. The receiver reads at most that much plus a little
@@ -41,12 +55,15 @@ out. Every request to the peer port goes through the same checks.
 
 ## What it does not cover
 
-- **Raft connections** are not requests on the routes above. They are not
-  counted, so a hacked hospital can still open many of them.
+- **What a hospital does inside an open connection.** A hacked voter can still
+  send Raft messages, such as vote requests, on the connections it is allowed.
+  Raft's own rules decide them, and the limits above only bound how many
+  connections there are.
 - The counts are in memory. They start again when the gateway restarts.
 - The limit is the same for every route. A hospital that can read cannot be told
   from one that reads too much until the shared file exists (#41).
 
 ## Tests
 
-`internal/network/peer/quota_test.go` and `internal/network/queue/limits_test.go`.
+`internal/network/peer/quota_test.go`, `internal/network/peer/connections_test.go`
+and `internal/network/queue/limits_test.go`.
