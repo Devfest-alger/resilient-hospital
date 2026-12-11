@@ -33,6 +33,7 @@ import (
 
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/lanhttps"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/agree"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/status"
 	"github.com/Devfest-alger/resilient-hospital/internal/node"
 	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
@@ -118,7 +119,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	api := n.API()
+	// Before the screens' routes: the shared file needs it.
+	var agreement *agree.Agreement
+	var extra []func(*http.ServeMux)
+	if peers != nil {
+		if agreement, err = openAgreement(cfg, peers, logger); err != nil {
+			logger.Error("no agreement with other hospitals", "error", err)
+		} else if add, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
+			logger.Warn("no shared file", "error", err)
+		} else {
+			extra = append(extra, add)
+		}
+	}
+	api := n.API(extra...)
 	var network *status.Tracker
 	if peers != nil {
 		// Before the peer port opens: it serves the command "hospital peers".
@@ -163,10 +176,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		n.Run(ctx)
 	}()
 	if peers != nil {
-		// Before the peer port opens, which then serves it too.
-		if agreement, err := openAgreement(cfg, peers, logger); err != nil {
-			logger.Error("no agreement with other hospitals", "error", err)
-		} else {
+		// Opened before the peer port, which then serves it too.
+		if agreement != nil {
 			wg.Go(func() {
 				if err := agreement.Run(ctx); err != nil {
 					logger.Error("agreement stopped", "error", err)
