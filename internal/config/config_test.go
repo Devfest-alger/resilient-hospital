@@ -20,7 +20,7 @@ gateway: false
 listen: ":8080"
 data: /tmp/a
 siblings:
-  gateway: { url: "https://a-gateway:8443", fingerprint: "abc" }
+  gateway: { url: "https://a-gateway:8443", fingerprint: "sha256:abababababababababababababababababababababababababababababababab" }
 `
 
 func TestValid(t *testing.T) {
@@ -49,12 +49,15 @@ func TestInvalid(t *testing.T) {
 		{"gateway without network", gateway, "network: network.yaml\n", "", "network:"},
 		{"network on department", department, "data:", "network: n.yaml\ndata:", "network:"},
 		{"two gateways", department, "gateway: false", "gateway: true\nnetwork: n.yaml", "this node is the gateway"},
-		{"no department", department, "[maternity]", "[]", "departments:"},
+		{"no department", department, "[maternity]", "[]", "exactly one department"},
+		{"two departments on a department node", department, "[maternity]", "[maternity, pharmacy]", "exactly one department"},
 		{"no gateway sibling", department, "  gateway:", "  pharmacy:", `must list one named "gateway"`},
 		{"unknown sibling", department, "  gateway:", "  kitchen:", "unknown name"},
 		{"sibling is self", department, "  gateway:", "  maternity:", "already runs"},
 		{"plain http", department, "https:", "http:", "must be an https address"},
-		{"no fingerprint", department, `"abc"`, `""`, "fingerprint: required"},
+		{"no fingerprint", department, `"sha256:abababababababababababababababababababababababababababababababab"`, `""`, "fingerprint: required"},
+		{"short fingerprint", department, `"sha256:abababababababababababababababababababababababababababababababab"`, `"sha256:abc"`, "64 lowercase hex"},
+		{"fingerprint without prefix", department, `"sha256:`, `"`, "64 lowercase hex"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,6 +73,18 @@ func TestInvalid(t *testing.T) {
 				t.Fatalf("error = %v, want one containing %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestName(t *testing.T) {
+	for in, want := range map[string]string{gateway: "gateway", department: "maternity"} {
+		c, err := Parse([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Name() != want {
+			t.Errorf("Name() = %q, want %q", c.Name(), want)
+		}
 	}
 }
 
