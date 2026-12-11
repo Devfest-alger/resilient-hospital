@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -78,8 +79,15 @@ func signedList(t *testing.T, names ...string) *directory.List {
 type site struct {
 	t    *testing.T
 	p    *peer.Peer
+	mu   sync.Mutex // guards addr: the checker reads it while a restart sets it
 	addr string
 	srv  *http.Server
+}
+
+func (s *site) address() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addr
 }
 
 func newSite(t *testing.T, list *directory.List, name string, as string) *site {
@@ -97,7 +105,7 @@ func newSite(t *testing.T, list *directory.List, name string, as string) *site {
 
 func (s *site) up() {
 	s.t.Helper()
-	addr := s.addr
+	addr := s.address()
 	if addr == "" {
 		addr = "127.0.0.1:0"
 	}
@@ -105,7 +113,9 @@ func (s *site) up() {
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	s.mu.Lock()
 	s.addr = ln.Addr().String()
+	s.mu.Unlock()
 	s.srv = s.p.Server()
 	go s.srv.ServeTLS(ln, "", "")
 }
@@ -137,7 +147,7 @@ func watcher(t *testing.T, list *directory.List, where map[string]*site) (*Track
 			if s == nil {
 				return nil
 			}
-			_, err := p.Hello(ctx, to, s.addr)
+			_, err := p.Hello(ctx, to, s.address())
 			return err
 		},
 		Hospitals: func() ([]string, error) { return list.Hospitals(), nil },
