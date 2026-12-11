@@ -6,14 +6,14 @@ import { useConnectionBanner } from '../components/ConnectionBanner/useConnectio
 import { TopBar } from '../components/TopBar/TopBar'
 import type { TextKey } from '../i18n/fr'
 import { useLanguage } from '../i18n/i18n'
-import { LockDialog } from '../session/LockDialog'
+import { LockScreen } from '../screens/sign-in/LockScreen'
+import { shortName } from '../session/person'
 import { useSession } from '../session/SessionProvider'
 import styles from './Shell.module.css'
 
 // "Salima Haddad", nurse in maternity → "S. Haddad, sage-femme"
 function personLabel(person: Person, t: (key: TextKey) => string): string {
-  const parts = person.name.trim().split(/\s+/)
-  const name = parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : person.name
+  const name = shortName(person.name)
   const first = person.roles[0]
   if (!first) return name
   const key = first.role === 'nurse' && first.department === 'maternity' ? 'role.nurse.maternity' : `role.${first.role}`
@@ -40,7 +40,7 @@ export function Shell() {
         <ConnectionBanner state={banner.state} onAcknowledge={banner.acknowledge} />
         <Outlet />
       </div>
-      {isLocked && <LockDialog />}
+      {isLocked && <LockScreen />}
     </>
   )
 }

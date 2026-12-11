@@ -30,15 +30,18 @@
   --red-100: #feefec;
   --red-700: #d52b1e;
   --red-800: #b70110;
+  --red-900: #97010c;
 
   --color-bg-page: var(--neutral-100);
   --color-bg-surface: var(--neutral-000);
   --color-bg-hover: var(--neutral-200);
   --color-bg-selected: var(--neutral-300);
+  --color-bg-disabled: var(--neutral-200);
   --color-text-primary: var(--neutral-1000);
   --color-text-secondary: var(--neutral-900);
   --color-text-muted: var(--neutral-800);
   --color-text-inverse: var(--neutral-000);
+  --color-text-disabled: var(--neutral-600);
   --color-border-default: var(--neutral-400);
   --color-border-control: var(--neutral-600);
   --color-action-primary: var(--neutral-1000);
@@ -49,6 +52,7 @@
   --color-status-success-solid: var(--green-700);
   --color-status-warning-signal: var(--amber-400);
   --color-status-danger-solid: var(--red-700);
+  --color-status-danger-fg: var(--red-900);
 
   --space-1: 4px;
   --space-2: 8px;

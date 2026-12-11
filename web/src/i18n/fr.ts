@@ -2,11 +2,11 @@ export const fr = {
   'language.fr': 'Français',
   'language.ar': 'العربية',
 
-  'banner.offline.title': 'Mode hors ligne',
-  'banner.offline.body': 'Le travail local continue sur ce poste. Les envois partiront au retour du réseau.',
   'banner.department.title': '{name} injoignable',
-  'banner.department.body': 'Le travail local continue. Les demandes attendront son retour.',
   'banner.departments.title': '{count} services injoignables',
+  'banner.department.body': 'Vous pouvez continuer. Les demandes attendront.',
+  'banner.gateway.title': 'Partage et codes imprimés indisponibles',
+  'banner.gateway.body': 'Le travail local continue dans cet hôpital.',
   'banner.nosave.title': 'Enregistrement impossible sur ce poste',
   'banner.nosave.body': 'Notez sur papier. Vous saisirez au retour du serveur.',
   'banner.back.title': 'Réseau rétabli',
@@ -14,11 +14,11 @@ export const fr = {
   'banner.back.action': 'Compris',
   'banner.since': 'depuis {time}',
   'banner.at': 'à {time}',
-  'banner.signin.body': "La connexion fonctionne sans réseau : votre compte est sur le serveur de l'hôpital.",
+  'banner.signin.body': 'La connexion marche même si les autres services et hôpitaux sont coupés : votre compte est sur ce poste.',
 
   'signin.place': 'Ce poste',
   'signin.place.body':
-    "Les fiches de ce poste restent sur le serveur de l'hôpital. Après 10 minutes sans activité l'écran se verrouille ; ce qui est saisi n'est pas perdu.",
+    "Ce service garde sa propre copie : il continue de travailler quand les autres sont coupés. Après 10 min sans activité, l'écran se verrouille ; rien de ce qui est saisi n'est perdu.",
   'signin.title': 'Se connecter',
   'signin.id': 'Identifiant',
   'signin.password': 'Mot de passe',
@@ -27,13 +27,16 @@ export const fr = {
   'signin.forgot': "Mot de passe oublié : l'administrateur de l'hôpital le réinitialise, poste 1200.",
 
   'lock.title': 'Écran verrouillé',
-  'lock.body': "Rien n'est perdu. Saisissez votre mot de passe pour reprendre.",
   'lock.unlock': 'Déverrouiller',
-  'lock.switch': 'Changer de personne (efface la saisie)',
+  'lock.when': 'Verrouillé à {time} après 10 min sans activité. Ce que {name} a saisi est gardé.',
+  'lock.other': "Ce n'est pas vous ?",
+  'lock.switch': "Changer d'utilisateur",
+  'lock.switch.effect': " : la session de {name} se ferme, rien n'est perdu.",
 
   'error.wrong': 'Identifiant ou mot de passe incorrect.',
-  'error.wait': "Trop d'essais. Attendez 5 minutes.",
-  'error.no_access': 'Votre fonction ne le permet pas.',
+  'error.wrong.unlock': 'Mot de passe incorrect. Après 5 erreurs, ce poste attend 5 minutes.',
+  'error.wait': "Trop d'essais : ce poste attend 5 minutes.",
+  'error.no_access': 'Votre rôle ne permet pas cela ici.',
   'error.offline': 'Le serveur de ce poste ne répond pas.',
   'error.unknown': 'Une erreur est survenue. Réessayez.',
 
@@ -45,7 +48,7 @@ export const fr = {
   'department.pharmacy': 'Pharmacie',
   'department.radiology': 'Radiologie',
   'department.surgery': 'Chirurgie',
-  'department.gateway': 'Réseau',
+  'department.gateway': 'Passerelle',
 
   'role.nurse': 'infirmier',
   'role.nurse.maternity': 'sage-femme',

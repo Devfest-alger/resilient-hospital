@@ -12,6 +12,7 @@ type Status = 'loading' | 'signed-out' | 'signed-in' | 'locked'
 interface SessionValue {
   status: Status
   person: Person | null
+  lockedAt: Date | null
   signIn: (id: string, password: string) => Promise<void>
   unlock: (password: string) => Promise<void>
   switchPerson: () => Promise<void>
@@ -22,6 +23,7 @@ const SessionContext = createContext<SessionValue | null>(null)
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading')
   const [person, setPerson] = useState<Person | null>(null)
+  const [lockedAt, setLockedAt] = useState<Date | null>(null)
   const current = useRef<Status>('loading')
   const lastActive = useRef(0)
   const lastPing = useRef(0)
@@ -43,6 +45,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const lock = useCallback(() => {
     if (current.current !== 'signed-in') return
+    setLockedAt(new Date())
     move('locked')
     lockSession().catch(() => {})
   }, [move])
@@ -76,6 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       person,
+      lockedAt,
       async signIn(id, password) {
         const p = await signIn(id, password)
         setPerson(p)
@@ -91,7 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         location.replace(location.pathname)
       },
     }),
-    [status, person, move],
+    [status, person, lockedAt, move],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

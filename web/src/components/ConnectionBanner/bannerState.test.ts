@@ -34,15 +34,17 @@ describe('currentBanner', () => {
       sibling('laboratory', '2026-12-11T13:05:00Z'),
     ])
     expect(state).toEqual({
-      kind: 'offline',
+      kind: 'department',
       since: new Date('2026-12-11T13:05:00Z'),
       down: ['pharmacy', 'laboratory'],
-      isAlone: false,
     })
   })
 
-  it('is offline mode when no department answers', () => {
-    const state = currentBanner(up, [sibling('admission', '2026-12-11T13:05:00Z')])
-    expect(state).toMatchObject({ kind: 'offline', isAlone: true })
+  it('says sharing is down when the gateway is, whatever else is down', () => {
+    const state = currentBanner(up, [
+      sibling('pharmacy', '2026-12-11T13:00:00Z'),
+      sibling('gateway', '2026-12-11T13:05:00Z'),
+    ])
+    expect(state).toEqual({ kind: 'gateway', since: new Date('2026-12-11T13:05:00Z') })
   })
 })

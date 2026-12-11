@@ -108,17 +108,30 @@
   color: var(--color-text-secondary);
 }
 
-.error {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--color-status-danger-solid);
-}
-
 .rule {
   width: 100%;
   height: 1px;
   margin: 0;
   border: 0;
   background: var(--color-border-default);
+}
+
+/* S1b covers the page that stays mounted underneath, so nothing typed is lost. */
+.locked {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: auto;
+  background: var(--color-bg-page);
+}
+
+.switch {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
