@@ -171,4 +171,37 @@ CREATE TABLE sign_in_tries (
 	last  INTEGER NOT NULL
 ) STRICT;
 `,
+	// 3: patients (issue #29).
+	`
+CREATE TABLE patients (
+	id              TEXT PRIMARY KEY,
+	name_fr         TEXT NOT NULL,
+	name_ar         TEXT NOT NULL,
+	norm_fr         TEXT NOT NULL, -- as compared: see hospital.normalize
+	norm_ar         TEXT NOT NULL,
+	sex             TEXT NOT NULL CHECK (sex IN ('F', 'M', 'U')),
+	birth_date      TEXT NOT NULL, -- empty when only an age is known
+	birth_year      INTEGER NOT NULL,
+	nin             TEXT NOT NULL,
+	hospital_number TEXT NOT NULL,
+	confirmed       INTEGER NOT NULL CHECK (confirmed IN (0, 1)),
+	registered_at   TEXT NOT NULL,
+	registered_by   TEXT NOT NULL,
+	registered_in   TEXT NOT NULL
+) STRICT;
+CREATE INDEX patients_nin ON patients (nin) WHERE nin <> '';
+CREATE INDEX patients_number ON patients (hospital_number) WHERE hospital_number <> '';
+CREATE INDEX patients_birth ON patients (birth_date) WHERE birth_date <> '';
+
+-- Two records of one person. Undoing a link keeps the row, with linked = 0.
+CREATE TABLE patient_links (
+	a      TEXT NOT NULL,
+	b      TEXT NOT NULL,
+	linked INTEGER NOT NULL CHECK (linked IN (0, 1)),
+	at     TEXT NOT NULL,
+	by     TEXT NOT NULL,
+	PRIMARY KEY (a, b),
+	CHECK (a < b)
+) STRICT;
+`,
 }

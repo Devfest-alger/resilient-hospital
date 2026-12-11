@@ -20,6 +20,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/audit"
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/feed"
+	"github.com/Devfest-alger/resilient-hospital/internal/hospital"
 	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
 	"github.com/Devfest-alger/resilient-hospital/internal/staff"
 	"github.com/Devfest-alger/resilient-hospital/internal/store"
@@ -34,14 +35,15 @@ const AuditFile = "audit.db"
 
 // Node is one running node.
 type Node struct {
-	DB     *sql.DB
-	Log    *feed.Log
-	Status *feed.Status
-	Audit  *audit.Log
-	Staff  *staff.Service
-	reader *feed.Reader
-	server *feed.Server
-	tls    *tls.Config
+	DB       *sql.DB
+	Log      *feed.Log
+	Status   *feed.Status
+	Audit    *audit.Log
+	Staff    *staff.Service
+	Hospital *hospital.Service
+	reader   *feed.Reader
+	server   *feed.Server
+	tls      *tls.Config
 }
 
 // Options change how a node runs, for tests.
@@ -86,9 +88,10 @@ func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Opti
 	sort.Strings(names)
 
 	n := &Node{DB: db, Log: log, Status: feed.NewStatus(names), Audit: trail, Staff: staff.New(cfg, db, log, trail, logger)}
+	n.Hospital = hospital.New(cfg, db, log, n.Staff, trail, logger)
 	n.reader = &feed.Reader{
 		DB: db, Log: log, Status: n.Status, Logger: logger,
-		Every: opt.Every, MaxWait: opt.MaxWait, Apply: n.Staff.Apply,
+		Every: opt.Every, MaxWait: opt.MaxWait, Apply: n.apply,
 	}
 	if len(names) == 0 {
 		return n, nil
@@ -132,8 +135,18 @@ func (n *Node) API() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/departments/status", n.Status.Handler())
 	n.Staff.Routes(mux)
+	n.Hospital.Routes(mux)
 	// A page on another site, or another port, must not act for who is here.
 	return http.NewCrossOriginProtection().Handler(mux)
+}
+
+// apply hands an event from a sibling to every part of the node. Each part
+// ignores the types that are not its own.
+func (n *Node) apply(ctx context.Context, tx *sql.Tx, e feed.Event) error {
+	if err := n.Staff.Apply(ctx, tx, e); err != nil {
+		return err
+	}
+	return n.Hospital.Apply(ctx, tx, e)
 }
 
 // NodePort returns the handler and TLS settings of the node port, or nil
