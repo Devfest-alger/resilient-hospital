@@ -204,4 +204,45 @@ CREATE TABLE patient_links (
 	CHECK (a < b)
 ) STRICT;
 `,
+	// 4: requests between departments (issue #30).
+	`
+-- Every request event, as received. The request is worked out again from
+-- them, so they may arrive in any order or twice.
+CREATE TABLE request_events (
+	id         TEXT PRIMARY KEY, -- the event's ID
+	request    TEXT NOT NULL,
+	type       TEXT NOT NULL,
+	department TEXT NOT NULL, -- who wrote it
+	life       INTEGER NOT NULL,
+	seq        INTEGER NOT NULL,
+	source     TEXT NOT NULL,
+	at         TEXT NOT NULL,
+	by         TEXT NOT NULL,
+	data       TEXT NOT NULL
+) STRICT;
+CREATE INDEX request_events_request ON request_events (request, life, seq);
+
+CREATE TABLE requests (
+	id             TEXT PRIMARY KEY,
+	patient        TEXT NOT NULL,
+	kind           TEXT NOT NULL,
+	from_dept      TEXT NOT NULL,
+	to_dept        TEXT NOT NULL,
+	priority       TEXT NOT NULL CHECK (priority IN ('urgent', 'normal')),
+	reason         TEXT NOT NULL,
+	created_at     TEXT NOT NULL,
+	created_by     TEXT NOT NULL,
+	created_source TEXT NOT NULL,
+	created_seq    INTEGER NOT NULL,
+	state          TEXT NOT NULL,
+	step           TEXT NOT NULL,
+	cancel_asked   INTEGER NOT NULL,
+	worker_by      TEXT NOT NULL,
+	worker_at      TEXT NOT NULL,
+	decline_reason TEXT NOT NULL
+) STRICT;
+CREATE INDEX requests_to ON requests (to_dept, state);
+CREATE INDEX requests_from ON requests (from_dept, created_at);
+CREATE INDEX requests_patient ON requests (patient);
+`,
 }

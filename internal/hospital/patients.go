@@ -494,8 +494,10 @@ func (s *Service) duplicates(ctx context.Context, p Patient) ([]Patient, error) 
 	return out, nil
 }
 
-// Routes adds the patient calls of the shared contracts, plus unlink.
+// Routes adds the patient and request calls of the shared contracts, plus
+// unlink.
 func (s *Service) Routes(mux *http.ServeMux) {
+	s.requestRoutes(mux)
 	mux.Handle("GET /api/patients", s.staff.Require(staff.ReadIdentity, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		found, err := s.Search(r.Context(), r.URL.Query().Get("q"))
 		if err != nil {

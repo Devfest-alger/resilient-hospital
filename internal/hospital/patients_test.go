@@ -33,6 +33,7 @@ type tnode struct {
 	log   *feed.Log
 	staff *staff.Service
 	trail *audit.Log
+	clock *time.Time // zero: the real time
 }
 
 func newNode(t *testing.T, cfg *config.Config) *tnode {
@@ -48,7 +49,14 @@ func newNode(t *testing.T, cfg *config.Config) *tnode {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	log, err := feed.OpenLog(ctx, db, cfg.Hospital, cfg.Name(), nil)
+	clock := new(time.Time)
+	now := func() time.Time {
+		if clock.IsZero() {
+			return time.Now()
+		}
+		return *clock
+	}
+	log, err := feed.OpenLog(ctx, db, cfg.Hospital, cfg.Name(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +66,9 @@ func newNode(t *testing.T, cfg *config.Config) *tnode {
 	}
 	t.Cleanup(func() { trail.Close() })
 	st := staff.New(cfg, db, log, trail, nil)
-	return &tnode{Service: New(cfg, db, log, st, trail, nil), db: db, dir: dir, log: log, staff: st, trail: trail}
+	s := New(cfg, db, log, st, trail, nil)
+	s.now = now
+	return &tnode{Service: s, db: db, dir: dir, log: log, staff: st, trail: trail, clock: clock}
 }
 
 func (n *tnode) count(t *testing.T) int {

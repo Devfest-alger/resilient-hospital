@@ -58,28 +58,44 @@ func New(cfg *config.Config, db *sql.DB, log *feed.Log, st *staff.Service, a Aud
 
 // Apply runs in the transaction that saves an event from another node.
 func (s *Service) Apply(ctx context.Context, tx *sql.Tx, e feed.Event) error {
-	if !strings.HasPrefix(e.Type, "patient.") {
+	if !strings.HasPrefix(e.Type, "patient.") && !strings.HasPrefix(e.Type, "request.") {
 		return nil
 	}
 	// A department node runs the one department it is named after. A gateway
-	// of a hospital split into nodes runs none, so it writes no patient.
+	// of a hospital split into nodes runs none, so it writes nothing here.
 	_, node, _, err := feed.ParseSource(e.Source)
 	if err == nil {
-		err = applyPatient(ctx, tx, []string{node}, e)
+		err = s.apply(ctx, tx, []string{node}, e)
 	}
 	if err != nil && !errors.Is(err, ErrInvalid) {
 		return err // the database: try again later
 	}
 	if err != nil {
 		// Never accepted, however often it is read. It must not stop the feed.
-		s.logger.Warn("ignored a patient event", "source", e.Source, "seq", e.Seq, "type", e.Type, "err", err)
+		s.logger.Warn("ignored an event", "source", e.Source, "seq", e.Seq, "type", e.Type, "err", err)
 	}
 	return nil
 }
 
 // write saves one event and applies it here, in one transaction: exactly what
 // another node will do when it receives it.
+// apply makes the change an event describes. from are the departments of the
+// node that wrote it.
+func (s *Service) apply(ctx context.Context, tx *sql.Tx, from []string, e feed.Event) error {
+	if strings.HasPrefix(e.Type, "request.") {
+		return s.applyRequest(ctx, tx, from, e)
+	}
+	return applyPatient(ctx, tx, from, e)
+}
+
+// write saves one event for every department and applies it here.
 func (s *Service) write(ctx context.Context, by, typ, subject string, data any, check func(tx *sql.Tx) error) (feed.Event, error) {
+	return s.writeTo(ctx, config.Departments, by, typ, subject, data, check)
+}
+
+// writeTo saves one event for some departments and applies it here, in one
+// transaction: exactly what another node does when it receives it.
+func (s *Service) writeTo(ctx context.Context, to []string, by, typ, subject string, data any, check func(tx *sql.Tx) error) (feed.Event, error) {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return feed.Event{}, err
@@ -94,11 +110,11 @@ func (s *Service) write(ctx context.Context, by, typ, subject string, data any, 
 			return feed.Event{}, err
 		}
 	}
-	e, err := s.log.Append(ctx, tx, feed.Draft{Type: typ, By: by, To: config.Departments, Subject: subject, Data: raw})
+	e, err := s.log.Append(ctx, tx, feed.Draft{Type: typ, By: by, To: to, Subject: subject, Data: raw})
 	if err != nil {
 		return feed.Event{}, err
 	}
-	if err := applyPatient(ctx, tx, s.here, e); err != nil {
+	if err := s.apply(ctx, tx, s.here, e); err != nil {
 		return feed.Event{}, err
 	}
 	return e, tx.Commit()
