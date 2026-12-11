@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError } from '../../api/client'
 import { departmentPhone, medicineName, medicineQuantity, staffName } from '../../api/directory'
 import { getCare } from '../../api/patients'
 import { getStock } from '../../api/places'
@@ -16,6 +15,7 @@ import { ageOf } from '../../i18n/patient'
 import { DeclineForm } from './DeclineForm'
 import { expiryMonth, stockForRequest } from './pharmacy'
 import styles from './Inbox.module.css'
+import { actionError } from './actionError'
 
 // Section 02 of S2c (Figma 156:2652): one medicine request, the batch that
 // leaves first, what remains, the patient's allergies, and the next action.
@@ -132,7 +132,7 @@ export function PharmacyDetail({ request: r, patient }: { request: Request; pati
       )}
       {error && (
         <p role="alert" className={styles.alert}>
-          {error instanceof ApiError && error.code === 'no_access' ? t('error.no_access') : t('error.unknown')}
+          {t(actionError(error))}
         </p>
       )}
       <p className={styles.note}>{t('pharmacy.note', { the: t(`department.the.${r.from}` as TextKey) })}</p>
