@@ -331,4 +331,19 @@ CREATE INDEX stock_moves_from ON stock_moves (from_loc, medicine);
 CREATE INDEX stock_moves_to ON stock_moves (to_loc, medicine);
 CREATE INDEX stock_moves_request ON stock_moves (request) WHERE request <> '';
 `,
+	// 7: laboratory (issue #33).
+	`
+-- What depends on a request's kind: the specimen, the released result.
+ALTER TABLE requests ADD COLUMN details TEXT NOT NULL DEFAULT '{}';
+
+-- Results typed in the laboratory, before release. Kept only there.
+CREATE TABLE lab_drafts (
+	id      TEXT PRIMARY KEY, -- the event's ID
+	request TEXT NOT NULL,
+	data    TEXT NOT NULL,
+	at      TEXT NOT NULL,
+	by      TEXT NOT NULL
+) STRICT;
+CREATE INDEX lab_drafts_request ON lab_drafts (request, at);
+`,
 }
