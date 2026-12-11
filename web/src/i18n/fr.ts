@@ -1,0 +1,65 @@
+export const fr = {
+  'language.fr': 'Français',
+  'language.ar': 'العربية',
+
+  'banner.department.title': '{name} injoignable',
+  'banner.departments.title': '{count} services injoignables',
+  'banner.department.body': 'Vous pouvez continuer. Les demandes attendront.',
+  'banner.gateway.title': 'Partage et codes imprimés indisponibles',
+  'banner.gateway.body': 'Le travail local continue dans cet hôpital.',
+  'banner.nosave.title': 'Enregistrement impossible sur ce poste',
+  'banner.nosave.body': 'Notez sur papier. Vous saisirez au retour du serveur.',
+  'banner.back.title': 'Réseau rétabli',
+  'banner.back.body': 'Les envois en attente partent maintenant.',
+  'banner.back.action': 'Compris',
+  'banner.since': 'depuis {time}',
+  'banner.at': 'à {time}',
+  'banner.signin.body': 'La connexion marche même si les autres services et hôpitaux sont coupés : votre compte est sur ce poste.',
+
+  'signin.place': 'Ce poste',
+  'signin.place.body':
+    "Ce service garde sa propre copie : il continue de travailler quand les autres sont coupés. Après 10 min sans activité, l'écran se verrouille ; rien de ce qui est saisi n'est perdu.",
+  'signin.title': 'Se connecter',
+  'signin.id': 'Identifiant',
+  'signin.password': 'Mot de passe',
+  'signin.submit': 'Se connecter',
+  'signin.role': 'Votre rôle et votre service viennent de votre compte.',
+  'signin.forgot': "Mot de passe oublié : l'administrateur de l'hôpital le réinitialise, poste 1200.",
+
+  'lock.title': 'Écran verrouillé',
+  'lock.unlock': 'Déverrouiller',
+  'lock.when': 'Verrouillé à {time} après 10 min sans activité. Ce que {name} a saisi est gardé.',
+  'lock.other': "Ce n'est pas vous ?",
+  'lock.switch': "Changer d'utilisateur",
+  'lock.switch.effect': " : la session de {name} se ferme, rien n'est perdu.",
+
+  'error.wrong': 'Identifiant ou mot de passe incorrect.',
+  'error.wrong.unlock': 'Mot de passe incorrect. Après 5 erreurs, ce poste attend 5 minutes.',
+  'error.wait': "Trop d'essais : ce poste attend 5 minutes.",
+  'error.no_access': 'Votre rôle ne permet pas cela ici.',
+  'error.offline': 'Le serveur de ce poste ne répond pas.',
+  'error.unknown': 'Une erreur est survenue. Réessayez.',
+
+  'mock.tag': 'Données simulées',
+
+  'department.admission': 'Admission',
+  'department.maternity': 'Maternité',
+  'department.laboratory': 'Laboratoire',
+  'department.pharmacy': 'Pharmacie',
+  'department.radiology': 'Radiologie',
+  'department.surgery': 'Chirurgie',
+  'department.gateway': 'Passerelle',
+
+  'role.nurse': 'infirmier',
+  'role.nurse.maternity': 'sage-femme',
+  'role.doctor': 'médecin',
+  'role.admission_clerk': "agent d'admission",
+  'role.lab_technician': 'technicien de laboratoire',
+  'role.lab_doctor': 'médecin biologiste',
+  'role.pharmacist': 'pharmacien',
+  'role.radiology_staff': 'manipulateur radio',
+  'role.guard_director': 'directeur de garde',
+  'role.administrator': 'administrateur',
+} as const
+
+export type TextKey = keyof typeof fr

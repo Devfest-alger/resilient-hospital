@@ -1,0 +1,53 @@
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px var(--space-8);
+  background: var(--color-bg-surface);
+  border-bottom: 2px solid var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.logo {
+  flex: none;
+  width: 63.584px;
+  height: 24px;
+}
+
+.now {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+}
+
+.hospital,
+.time {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.department {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.person {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-muted);
+}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -44,11 +45,25 @@ func TestStaffInit(t *testing.T) {
 }
 
 func TestScreens(t *testing.T) {
-	for path, want := range map[string]int{"/": 200, "/web/session.js": 200, "/web/page.js": 200, "/web/style.css": 200, "/web/web.go": 404, "/x": 404} {
+	get := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		routes(nil).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-		if w.Code != want {
+		return w
+	}
+	for path, want := range map[string]int{"/": 200, "/web/favicon.svg": 200, "/web/web.go": 404, "/web/src/main.tsx": 404, "/web/package.json": 404, "/x": 404} {
+		if w := get(path); w.Code != want {
 			t.Errorf("%s = %d, want %d", path, w.Code, want)
+		}
+	}
+	// Every script and style the page names is served.
+	page := get("/").Body.String()
+	assets := regexp.MustCompile(`(?:src|href)="(/web/assets/[^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(assets) == 0 {
+		t.Fatalf("no assets in the page:\n%s", page)
+	}
+	for _, a := range assets {
+		if w := get(a[1]); w.Code != 200 {
+			t.Errorf("%s = %d, want 200", a[1], w.Code)
 		}
 	}
 }

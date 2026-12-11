@@ -1,10 +1,14 @@
-.PHONY: build test up down check stop-b start-b
+.PHONY: build test web up down check stop-b start-b
 
 # The three hospitals. Paths in the second file start from the first's folder.
 COMPOSE = podman compose -f demo/hospital-a/compose.yaml -f demo/network/compose.yaml
 
 build:
 	go build -o bin/hospital ./cmd/hospital
+
+# Rebuilds the screens into web/dist. Commit the result: the program embeds it.
+web:
+	cd web && npm ci && npm test && npm run build
 
 test:
 	go test -race ./...

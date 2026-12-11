@@ -37,8 +37,8 @@ mux.Handle("GET /api/patients/{id}/results", n.Staff.Require(staff.ReadClinical,
 Inside, `staff.Signed(r.Context())` says who is asking. Roles and what they may
 do are in `internal/staff/roles.go`.
 
-In a page, use `session.call(...)` from `web/session.js` in place of `fetch`: it
-locks the screen when the session has ended.
+In a screen, use `call(...)` from `web/src/api/client.ts` in place of `fetch`:
+it locks the screen when the session has ended.
 
 ## Limits
 
