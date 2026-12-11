@@ -43,6 +43,18 @@ six_departments() { # they find each other within a few seconds of starting
 	return 1
 }
 expect "hospital A's gateway reaches its six departments" six_departments
+HELPER=docker.io/library/golang:1.27.5-alpine
+own_certificates() { # #68: every node of A is trusted through one ca.pem, each with its own key, none holding the authority's
+	for port in 18080 18081 18082 18083 18084 18085 18086; do healthy "$port" ../hospital-a/generated/ca.pem || return 1; done
+	local keys=""
+	for n in gateway admission maternity laboratory pharmacy radiology surgery; do
+		[ -z "$(podman run --rm -v "hospital-a-$n:/v:ro" "$HELPER" find /v -name 'ca-key.pem')" ] || return 1
+		keys="$keys$(podman run --rm -v "hospital-a-$n:/v:ro" "$HELPER" sha256sum /v/tls/server-key.pem | cut -d' ' -f1)
+"
+	done
+	[ "$(printf '%s' "$keys" | sort -u | wc -l)" -eq 7 ]
+}
+expect "hospital A's seven nodes: own keys, one ca.pem, no authority key" own_certificates
 for from in b:11 c:11 a:12 a:13; do
 	for port in 8080 8443; do
 		expect "$(echo "${from%:*}" | tr abc ABC) cannot reach 10.89.44.${from#*:}:$port without Nebula" closed "${from%:*}" "10.89.44.${from#*:}" "$port"

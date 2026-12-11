@@ -3,22 +3,46 @@
 Passwords and records must not cross the ward network readable. Every screen
 is served over HTTPS, with a certificate authority that belongs to the hospital.
 
-## Set up a node
+## Set up a hospital (issue #68)
 
-```sh
-hospital https init -hospital B -names node-b.local,10.0.0.5 -dir ./pki
+A hospital has **one** authority, whatever its number of nodes. A PC trusts
+its `ca.pem` once, and then every node of the hospital opens without a
+warning.
+
+```mermaid
+flowchart LR
+    CA["https ca<br/>ca.pem + ca-key.pem<br/>(USB key, off every node)"] -->|https issue| N1["maternity node<br/>server.pem + server-key.pem"]
+    CA -->|https issue| N2["surgery node<br/>its own key"]
+    CA -->|ca.pem only| PC["Ward PCs trust ca.pem"]
 ```
 
-This writes four files and never overwrites existing ones:
+**1. Once, on a machine that is not a node** (an administrator's laptop, then
+kept on a USB key):
+
+```sh
+hospital https ca -hospital A -dir ./ca
+```
 
 | File | What it is | Where it goes |
 |---|---|---|
 | `ca.pem` | The hospital's authority certificate (public) | Every PC in the hospital |
-| `ca-key.pem` | The authority's private key | **Off the node**, in a safe place. It can sign a certificate for any node |
-| `server.pem`, `server-key.pem` | This node's certificate and key (mode 0600) | The node, set in `tls:` |
+| `ca-key.pem` | The authority's private key (mode 0600) | **On no node.** It can sign a certificate for any node |
 
-`-names` lists every DNS name and IP address a browser will type. A name that
-is not listed gives a browser warning.
+**2. For each node**, with the authority at hand:
+
+```sh
+hospital https issue -ca ./ca -names a-maternity,10.0.0.5 -dir ./pki
+```
+
+This writes only `server.pem` and `server-key.pem` (mode 0600): the node's
+own key, never shared with another node, and nothing of the authority's key.
+Copy the folder to the node and set it in `tls:`.
+
+- `-names` lists every DNS name and IP address a browser will type. A name
+  that is not listed gives a browser warning.
+- Commands never overwrite existing files.
+- An authority whose key does not match its certificate, or that has
+  expired, issues nothing. A node certificate never outlives its authority.
 
 ```yaml
 listen: "10.0.0.5:8443"
@@ -29,6 +53,18 @@ tls:
 ```
 
 Without `tls`, the program refuses any `listen` address that is not loopback.
+
+**A hospital with one node** (B and C in the demo) can do both at once:
+`hospital https init -hospital B -names node-b.local,10.0.0.5 -dir ./pki`
+writes all four files. Move `ca-key.pem` off the node afterwards.
+
+### In the demo
+
+`demo/hospital-a/setup.sh` keeps hospital A's authority in the volume
+`hospital-a-ca`, which no node mounts, and issues each of the seven nodes its
+own certificate inside that node's volume. `make up` checks that all seven
+answer through the one `generated/ca.pem`, with seven different keys, and that
+no node volume holds `ca-key.pem`.
 
 ## Install the authority on a PC
 
@@ -51,8 +87,11 @@ network you are protecting.
 
 ## How it is tested
 
-`go test ./internal/lanhttps ./cmd/hospital` runs: a client that trusts the
-hospital authority connects; another authority and an unprepared PC are
+`go test ./internal/lanhttps ./cmd/hospital` runs: two nodes issued from one
+authority, with different keys, are both trusted through its `ca.pem` and
+refused through another hospital's, and their folders hold no authority key;
+an authority with the wrong key or expired issues nothing; a client that
+trusts the hospital authority connects; another authority and an unprepared PC are
 refused; a tap on the connection sees no password (and, as a control, does see
 one over plain HTTP); plain POST is refused.
 

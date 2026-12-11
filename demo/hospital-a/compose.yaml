@@ -18,37 +18,37 @@ x-node: &node
 services:
   a-gateway:
     <<: *node
-    volumes: ["./generated/gateway.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "gateway:/var/lib/hospital"]
+    volumes: ["./generated/gateway.yaml:/etc/hospital/config.yaml:ro,z", "gateway:/var/lib/hospital"]
     ports: ["127.0.0.1:18080:8080"]
   a-admission:
     <<: *node
-    volumes: ["./generated/admission.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "admission:/var/lib/hospital"]
+    volumes: ["./generated/admission.yaml:/etc/hospital/config.yaml:ro,z", "admission:/var/lib/hospital"]
     ports: ["127.0.0.1:18081:8080"]
   a-maternity:
     <<: *node
-    volumes: ["./generated/maternity.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "maternity:/var/lib/hospital"]
+    volumes: ["./generated/maternity.yaml:/etc/hospital/config.yaml:ro,z", "maternity:/var/lib/hospital"]
     ports: ["127.0.0.1:18082:8080"]
   a-laboratory:
     <<: *node
-    volumes: ["./generated/laboratory.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "laboratory:/var/lib/hospital"]
+    volumes: ["./generated/laboratory.yaml:/etc/hospital/config.yaml:ro,z", "laboratory:/var/lib/hospital"]
     ports: ["127.0.0.1:18083:8080"]
   a-pharmacy:
     <<: *node
-    volumes: ["./generated/pharmacy.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "pharmacy:/var/lib/hospital"]
+    volumes: ["./generated/pharmacy.yaml:/etc/hospital/config.yaml:ro,z", "pharmacy:/var/lib/hospital"]
     ports: ["127.0.0.1:18084:8080"]
   a-radiology:
     <<: *node
-    volumes: ["./generated/radiology.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "radiology:/var/lib/hospital"]
+    volumes: ["./generated/radiology.yaml:/etc/hospital/config.yaml:ro,z", "radiology:/var/lib/hospital"]
     ports: ["127.0.0.1:18085:8080"]
   a-surgery:
     <<: *node
-    volumes: ["./generated/surgery.yaml:/etc/hospital/config.yaml:ro,z", "tls:/etc/hospital/tls:ro", "surgery:/var/lib/hospital"]
+    volumes: ["./generated/surgery.yaml:/etc/hospital/config.yaml:ro,z", "surgery:/var/lib/hospital"]
     ports: ["127.0.0.1:18086:8080"]
 
 networks:
   hospital-a: {}
 
-# Each node's database and key. setup.sh makes the keys in these volumes, so
+# Each node's database, its key and its HTTPS certificate. setup.sh makes the keys in these volumes, so
 # the names are fixed. Deleting a volume destroys that machine.
 volumes:
   gateway: { name: hospital-a-gateway }
@@ -58,4 +58,3 @@ volumes:
   pharmacy: { name: hospital-a-pharmacy }
   radiology: { name: hospital-a-radiology }
   surgery: { name: hospital-a-surgery }
-  tls: { name: hospital-a-tls }

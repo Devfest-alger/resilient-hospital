@@ -23,19 +23,21 @@ for n in $NODES; do
 done
 
 # The screens listen beyond loopback inside the containers, so they need HTTPS.
-# One certificate serves every demo node. The authority's key is deleted at
-# once: no node needs it. To make new certificates, remove the volume.
-TLS=hospital-a-tls
+# Hospital A has one authority, in its own volume that no node mounts: a PC
+# trusts its ca.pem for every node. Each node gets its own certificate and
+# key, inside its own volume. Existing ones are kept.
+CA=hospital-a-ca
 HELPER=docker.io/library/golang:1.27.5-alpine # already pulled by the build
-if ! podman volume exists "$TLS"; then
-	names=localhost,127.0.0.1
-	for n in $NODES; do names="$names,a-$n"; done
-	podman volume create "$TLS" >/dev/null
-	podman run --rm -v "$TLS:/var/lib/hospital" "$IMAGE" \
-		https init -hospital A -names "$names" -dir /var/lib/hospital >/dev/null
-	podman run --rm -v "$TLS:/pki" "$HELPER" rm /pki/ca-key.pem
+if ! podman volume exists "$CA"; then
+	podman volume create "$CA" >/dev/null
+	podman run --rm -v "$CA:/ca" "$IMAGE" https ca -hospital A -dir /ca >/dev/null
 fi
-podman run --rm -v "$TLS:/pki:ro" "$HELPER" cat /pki/ca.pem >generated/ca.pem
+podman run --rm -v "$CA:/ca:ro" "$HELPER" cat /ca/ca.pem >generated/ca.pem
+for n in $NODES; do
+	podman run --rm -v "hospital-a-$n:/var/lib/hospital:ro" "$HELPER" test -f /var/lib/hospital/tls/server.pem 2>/dev/null ||
+		podman run --rm -v "$CA:/ca:ro" -v "hospital-a-$n:/var/lib/hospital" "$IMAGE" \
+			https issue -ca /ca -names "a-$n,localhost,127.0.0.1" -dir /var/lib/hospital/tls >/dev/null
+done
 
 for n in $NODES; do
 	out="generated/$n.yaml"
@@ -51,7 +53,7 @@ for n in $NODES; do
 			echo "gateway: false"
 		fi
 		echo 'listen: ":8080"'
-		echo "tls: { cert: /etc/hospital/tls/server.pem, key: /etc/hospital/tls/server-key.pem }"
+		echo "tls: { cert: /var/lib/hospital/tls/server.pem, key: /var/lib/hospital/tls/server-key.pem }"
 		echo "data: /var/lib/hospital"
 		echo "siblings:"
 		for s in $NODES; do
