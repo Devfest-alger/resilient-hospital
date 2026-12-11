@@ -179,7 +179,14 @@ flowchart TB
   checkpoint and the check names the line. Lines written after the last
   checkpoint can still be cut, and only the gateway's audit is covered, not the
   departments' (`docs/audit-checkpoints.md`).
-
+- **Courier bundle (#111):** a bundle of sealed entries signed by the sending
+  hospital, to carry on a device that cannot read or change it. On arrival, in
+  this order: size, signature by a hospital in the signed list, expiry, replay,
+  each entry, then the waiting area, where a person must still accept it. The
+  sender hears one generic "rejected"; the reason goes to the local audit only.
+  Seen bundle IDs are kept in memory, so a restart forgets them until the
+  bundle expires (`docs/courier.md`). Transport and device enrolment are #112
+  and #114.
 - **Network status (#9):** each gateway asks the other hospitals every 10 seconds
   and keeps the answers in memory. A hospital is reachable when its last check
   succeeded, not longer ago than 30 s. `hospital peers` and

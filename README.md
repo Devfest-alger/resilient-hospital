@@ -118,6 +118,10 @@ once: see [docs/messages.md](docs/messages.md).
 checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
 on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
 
+A courier bundle is a set of sealed entries signed by the sending hospital, which
+a device can carry without reading or changing it. On arrival it is checked and
+held for a person: see [docs/courier.md](docs/courier.md).
+
 `hospital peers -config <gateway.yaml>` and `GET /api/network/status` show each
 other hospital as reachable or last seen, with the messages waiting for it. The
 gateway checks every 10 seconds, and the route needs a signed-in account.
