@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test page</title>
+<link rel="stylesheet" href="style.css">
+<script src="page.js" defer></script>
+</head>
+<body>
+<p class="banner">Test page. Invented data only.</p>
+<h1>Hospital <span id="hospital">…</span></h1>
+<p id="error" class="error" hidden></p>
+
+<section id="switch" hidden>
+  <label><input type="checkbox" id="cut"> Cut this hospital's network</label>
+</section>
+
+<section>
+  <h2>Other hospitals</h2>
+  <ul id="peers"></ul>
+</section>
+
+<section>
+  <h2>Send</h2>
+  <form id="send">
+    <select id="to" aria-label="To"></select>
+    <input id="text" maxlength="500" placeholder="A short invented text" aria-label="Text" required>
+    <button>Send</button>
+  </form>
+</section>
+
+<section>
+  <h2>Sent</h2>
+  <ul id="sent"></ul>
+</section>
+
+<section>
+  <h2>Received</h2>
+  <ul id="received"></ul>
+</section>
+</body>
+</html>

@@ -39,6 +39,15 @@ type networkFile struct {
 	// NINKey is the key of the NIN code (#41), base64, the same in every
 	// hospital and secret to them. Without it, no shared file.
 	NINKey string `yaml:"nin_key"`
+	// TestPage, if set, is where the test page listens (#24): a test tool,
+	// invented data only. Publish it on 127.0.0.1 alone.
+	TestPage string `yaml:"test_page"`
+	// TestPageSide lists the pages its /side shows, such as
+	// http://127.0.0.1:8081.
+	TestPageSide []string `yaml:"test_page_side"`
+	// Demo adds the test page's switch that cuts the network with the other
+	// hospitals. Off by default; never on a real hospital.
+	Demo bool `yaml:"demo"`
 }
 
 // gatewayNetwork is what a gateway needs to talk to other hospitals.
@@ -51,6 +60,9 @@ type gatewayNetwork struct {
 	keyFile     string
 	signing     ed25519.PrivateKey
 	ninKey      []byte
+	testPage    string
+	side        []string
+	demo        bool
 }
 
 // loadNetwork returns nil on a node that talks to no other hospital: a
@@ -104,7 +116,8 @@ func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
 		return nil, err
 	}
 	me, _ := l.Member(c.Hospital) // peer.New found it
-	g := &gatewayNetwork{peer: p, sealing: sealing, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port), keyFile: f.Key, signing: key}
+	g := &gatewayNetwork{peer: p, sealing: sealing, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port), keyFile: f.Key, signing: key,
+		testPage: f.TestPage, side: f.TestPageSide, demo: f.Demo}
 	if f.NINKey != "" {
 		if g.ninKey, err = base64.StdEncoding.DecodeString(f.NINKey); err != nil || len(g.ninKey) < 32 {
 			return nil, fmt.Errorf("network file %s: nin_key: 32 bytes or more, in base64", c.Network)

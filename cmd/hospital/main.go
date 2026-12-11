@@ -198,6 +198,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		messages := openQueue(cfg, n, peers, logger)
 		wg.Go(func() { messages.Run(ctx) })
 		wg.Go(func() { network.Run(ctx) })
+		if peers.testPage != "" {
+			ln, err := net.Listen("tcp", peers.testPage)
+			if err != nil {
+				logger.Error("no test page", "error", err)
+			} else {
+				logger.Warn("test page open: invented data only", "listen", peers.testPage, "demo", peers.demo)
+				page := newServer(testPage(cfg, n, peers, network, messages), nil)
+				wg.Go(func() { serve(ctx, served{page, ln}) })
+			}
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
