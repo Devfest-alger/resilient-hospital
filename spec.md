@@ -173,6 +173,13 @@ flowchart TB
   receiver. A hospital that is down is tried again after 1, 2, 4 seconds, up to
   30 s apart. The receiver stores each message once, by sender and ID, and
   names the sender from the key, never from the message (`docs/messages.md`).
+- **Audit checkpoints (#52):** each gateway agrees on the line count and last
+  fingerprint of its own audit every 10 minutes, as an ordinary entry that the
+  other two store but cannot read. A rewritten audit differs from its last
+  checkpoint and the check names the line. Lines written after the last
+  checkpoint can still be cut, and only the gateway's audit is covered, not the
+  departments' (`docs/audit-checkpoints.md`).
+
 - **Network status (#9):** each gateway asks the other hospitals every 10 seconds
   and keeps the answers in memory. A hospital is reachable when its last check
   succeeded, not longer ago than 30 s. `hospital peers` and

@@ -114,6 +114,10 @@ demo with `./demo/network/check_shared.sh`.
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 
+`hospital audit check -config <file>` also compares the audit with the last
+checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
+on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
+
 `hospital peers -config <gateway.yaml>` and `GET /api/network/status` show each
 other hospital as reachable or last seen, with the messages waiting for it. The
 gateway checks every 10 seconds, and the route needs a signed-in account.

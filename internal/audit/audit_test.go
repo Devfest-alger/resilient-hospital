@@ -201,3 +201,102 @@ func TestFingerprintKeepsFieldsApart(t *testing.T) {
 		t.Fatal("moving text between fields gives the same fingerprint")
 	}
 }
+
+// rewrite rewrites the whole chain from line from on, with every fingerprint
+// recomputed, the way the owner of the file could. Check then finds nothing.
+func rewrite(t *testing.T, l *Log, from int64) {
+	t.Helper()
+	tamper(t, l, `UPDATE audit_log SET reason = 'rewritten' WHERE seq = ?`, from)
+	rows, err := l.db.Query(`SELECT seq, at, who, role, patient, action, decision, reason, prev FROM audit_log WHERE seq >= ? ORDER BY seq`, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []Line
+	for rows.Next() {
+		var x Line
+		var prev []byte
+		if err := rows.Scan(&x.Seq, &x.At, &x.Who, &x.Role, &x.Patient, &x.Action, &x.Decision, &x.Reason, &prev); err != nil {
+			t.Fatal(err)
+		}
+		copy(x.Prev[:], prev)
+		x.Recipients = []string{"A"}
+		lines = append(lines, x)
+	}
+	rows.Close()
+	for i := range lines {
+		if i > 0 {
+			lines[i].Prev = lines[i-1].Hash
+		}
+		lines[i].Hash = lines[i].fingerprint()
+		if _, err := l.db.Exec(`UPDATE audit_log SET prev = ?, hash = ? WHERE seq = ?`, lines[i].Prev[:], lines[i].Hash[:], lines[i].Seq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := l.Check(ctx); err != nil {
+		t.Fatalf("the rewritten chain should look intact on its own: %v", err)
+	}
+}
+
+func mustDiffer(t *testing.T, l *Log, lines int64, fp [32]byte, seq int64) {
+	t.Helper()
+	_, _, err := l.Compare(ctx, lines, fp)
+	var b *BreakError
+	if !errors.As(err, &b) || b.Seq != seq {
+		t.Fatalf("want a difference named at line %d, got %v", seq, err)
+	}
+}
+
+// Specification M0-06: a rewritten audit differs from its last checkpoint.
+func TestCompareWithACheckpoint(t *testing.T) {
+	l, _ := newLog(t)
+	n, head, err := l.Check(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Append(ctx, rec("view", "after the checkpoint")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := l.Compare(ctx, n, head); err != nil || got != 6 {
+		t.Fatalf("a chain that grew still matches its checkpoint: %d, %v", got, err)
+	}
+
+	rewrite(t, l, 3) // every fingerprint recomputed: only the checkpoint shows it
+	mustDiffer(t, l, n, head, n)
+}
+
+func TestCompareFindsLinesAfterTheCheckpointRewritten(t *testing.T) {
+	l, _ := newLog(t)
+	n, head, _ := l.Check(ctx)
+	if _, err := l.Append(ctx, rec("view", "after the checkpoint")); err != nil {
+		t.Fatal(err)
+	}
+	rewrite(t, l, 6) // after the checkpoint: the checkpoint cannot see it
+	if _, _, err := l.Compare(ctx, n, head); err != nil {
+		t.Fatalf("lines after the checkpoint are not covered by it: %v", err)
+	}
+}
+
+func TestCompareNamesAnEditedLine(t *testing.T) {
+	l, _ := newLog(t)
+	n, head, _ := l.Check(ctx)
+	tamper(t, l, `UPDATE audit_log SET reason = 'nothing to see' WHERE seq = 2`)
+	mustDiffer(t, l, n, head, 2)
+}
+
+func TestCompareFindsLinesCutFromTheEnd(t *testing.T) {
+	l, _ := newLog(t)
+	n, head, _ := l.Check(ctx)
+	tamper(t, l, `DELETE FROM audit_log WHERE seq >= 4`)
+	if _, _, err := l.Check(ctx); err != nil {
+		t.Fatalf("a cut chain looks intact on its own: %v", err)
+	}
+	mustDiffer(t, l, n, head, 4)
+}
+
+func TestCompareRefusesAnImpossibleCheckpoint(t *testing.T) {
+	l, _ := newLog(t)
+	_, head, _ := l.Check(ctx)
+	if _, _, err := l.Compare(ctx, 0, head); err == nil {
+		t.Fatal("a checkpoint of no line was accepted")
+	}
+}
