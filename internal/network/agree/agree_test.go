@@ -495,7 +495,7 @@ func (closeable) Close() error { return nil }
 
 func opened(t *testing.T) *entries {
 	t.Helper()
-	e, err := openEntries(t.TempDir(), slog.New(slog.DiscardHandler))
+	e, err := openEntries(t.TempDir(), func() (envelope.Directory, error) { return signedList(t, "A", "B", "C"), nil }, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
