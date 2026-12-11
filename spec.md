@@ -3,6 +3,7 @@
 **Event:** DevFest Algiers 2026, Challenge 01
 **Date:** 2026-12-11
 **Status:** Draft, for team review. Nothing here is `Confirmed`.
+**Updated:** 2026-12-11, to say what is built (#103).
 
 This page says what we build and why. Detailed acceptance criteria stay in
 [hospital-specifications](https://github.com/Devfest-alger/hospital-specifications),
@@ -17,10 +18,13 @@ updates them.
 - **Stack:**
   - Go 1.27.5, one program
   - SQLite inside the program, pure Go driver `modernc.org/sqlite`, no ORM
-  - Raft through `hashicorp/raft`
+  - Raft through `hashicorp/raft`, its log in `raft-boltdb`, agreed entries in SQLite
   - Nebula 1.10.3 or later between hospitals
   - React screens built into the program
   - Entries: COSE signatures over CBOR (`veraison/go-cose`, `fxamacker/cbor`)
+  - Locking: HPKE (RFC 9180, Go standard library) for each entry's key,
+    XChaCha20-Poly1305 for the content
+  - Permission rules in Cedar (`cedar-go`), checked against a schema
   - Package managers: Go modules, and npm for the screens
 - **Architecture:** peer-to-peer, no central server. One program started with a
   role. Modules: `internal/feed`, `internal/hospital`, `internal/access`,
@@ -131,7 +135,9 @@ flowchart TB
   broker. A restarted department asks "what came after 41?".
 - The gateway holds the hospital's keys and speaks to other hospitals.
 - Screens use port 8080, node to node traffic uses 8443 with mutual TLS.
-  Screens are served over HTTPS (#16).
+  Screens are served over HTTPS (#16). A hospital has one certificate authority
+  for its screens, kept off the nodes, and each node has its own certificate and
+  key from it (#68, `docs/lan-https.md`).
 
 ### Between hospitals
 
@@ -150,7 +156,20 @@ flowchart TB
 - **Membership:** a signed list of members, valid with two of the three founding
   hospitals' signatures. Its version only goes up (#12).
 - **Agreement:** Raft, three voters, one log. An entry is final when two of
-  three hospitals have stored it.
+  three hospitals have stored it. It runs on the same peer port (#39,
+  `docs/agreement.md`). A hospital that lost its disk does not vote until it has
+  caught up, so it cannot erase an agreed entry. The first start needs all three
+  hospitals reachable once. What an entry may contain is checked in #40, not yet.
+- **Locking (#11, #23):** each entry has its own key. The content is compressed,
+  filled with zeros to 4, 16 or 64 KB so its size tells little, and locked. The
+  entry's key is locked with HPKE for each receiving hospital, and the header is
+  tied to every lock. The author's hospital signs all of it. Shared files get
+  random numbers (`docs/message-size.md`).
+- **Keys (#20):** each hospital makes a new sealing key every week and announces
+  it with its own signature. A sender locks only for a key whose announcement
+  holds. A key is destroyed 44 days after it is made (14 days announced, then
+  the 30 days a message may wait). A waiting message is locked again under the
+  current key before its old key goes (`docs/key-rotation.md`).
 
 ```mermaid
 sequenceDiagram
@@ -312,9 +331,10 @@ Each run reports what was cut, what worked, what waited and the recovery time.
 | Paper record before base45 | at most 1,100 bytes |
 | QR scan from folded paper | at least 9 of 10 |
 | Duplicates and lost messages after recovery | 0 |
+| New leader after the leader stops | about 2 s in the tests, 6 to 10 s in the demo, stopping the containers included (#39) |
 
-To measure during the event: memory and disk per node, time to elect a new
-leader, catch-up time, entry size.
+To measure during the event: memory and disk per node, catch-up time, entry
+size.
 
 ## 10. Build order
 
@@ -330,6 +350,12 @@ Hospital operations depend only on #2, so they run in parallel with Core 1
 rather than after it. They carry the largest share of the score. Test the paper
 scan (#44) on the first day.
 
+**Closed is not always running.** These are tested libraries that the running
+program does not call yet: permission checks (#13), emergency access (#17),
+holding incoming records (#14), key rotation (#20), padding and random file
+numbers (#23). They wait for the queue (#8), the acceptance rules (#40) and the
+shared file (#41).
+
 ## 11. Limits we say out loud
 
 - A cheating leader can delay entries, not forge them.
@@ -337,6 +363,20 @@ scan (#44) on the first day.
 - Peers see that a file exists and which hospitals write to it.
 - Local disks rely on the operating system's encryption.
 - A cut-off department keeps accounts disabled elsewhere until it reconnects.
+- If two hospitals lose their disks together, agreement stops until people
+  decide: the third may hold entries only it has.
+- If one hospital sets itself up for the first time and restarts before the
+  other two have, agreement does not start. Deleting the `agreement` folder on
+  all three fixes it, and nothing is lost because nothing was agreed yet. Known,
+  not fixed.
+- A hospital removed from the list is cut off, but still counts as one of the
+  three voters. A fourth hospital cannot vote yet.
+- Until #40, any of the three can add any bytes, up to 128 KB, to the agreed
+  list.
+- A stolen sealing key opens only what was locked for it, in the two weeks it
+  was announced. A record already read is not locked again.
+- A record's size shows within three sizes, and who talks to whom shows. No
+  dummy traffic is sent: it costs bandwidth (#23).
 - Work saved only on a destroyed machine, not yet copied, is lost.
 
 ## 12. Open questions
@@ -345,11 +385,16 @@ scan (#44) on the first day.
 
 | # | Question | Specs say | Issues say | Proposal | Blocks |
 |---|---|---|---|---|---|
-| 2 | How a record is locked | XChaCha20-Poly1305 and X25519 sealed boxes | #11: HPKE (RFC 9180) | HPKE for locking keys, decided before #11 | #11 |
-| 3 | Emergency access | M3-11: approved by a doctor first, opens the file | #17: summary only, reviewed within 24 h, Must | #17: discloses less and works at night | #17 |
-| 4 | Surviving a destroyed hospital | M3-12: one backup hospital holds the keys | #19: key split, any 2 of 3 | Backup hospital for the event, split later | #19 |
-| 5 | Permission rules | Fixed decision function | #13: Cedar policy engine, a new dependency | Plain Go rules, unless the team already knows Cedar | #13 |
-| 6 | Exchange model | One replicated log, a key per patient file | #8, #11, #13: messages sealed for one receiver | The replicated log. #8 stays as the transport queue | #8, #11 |
+| 3 | Emergency access | M3-11: approved by a doctor first, opens the file | #17: summary only, reviewed within 24 h, Must | #17: discloses less and works at night. Built as #17 says (`internal/access/emergency.go`), not called by the program yet | #17 |
+| 4 | Surviving a destroyed hospital | M3-12: one backup hospital holds the keys | #19: key split, any 2 of 3 | Backup hospital for the event, split later. #19 is postponed: it needs a library for splitting a key, and the team's yes | #19 |
+
+### Answered by what we built
+
+| # | Question | Answer | Where |
+|---|---|---|---|
+| 2 | How a record is locked | HPKE locks each entry's key for each receiver. XChaCha20-Poly1305 locks the content. Both come from the Go libraries, not our own code | #11, `internal/envelope` |
+| 5 | Permission rules | Cedar, as the issue said, with the rules in `internal/access/rules.cedar` and a schema checked by the tests. Any Cedar error means denied. The proposal was plain Go rules: issue #13 chose Cedar instead | #13, `internal/access` |
+| 6 | Exchange model | In part. One replicated log (#39) carries entries that are each locked per receiver (#11). The queue (#8) only carries them until they are proposed. A key per patient file is still to build | #39, #11, #41 |
 
 ### Not yet checked
 
