@@ -27,9 +27,11 @@ const (
 	maxReceivers = 16
 
 	// Each use has its own label, so bytes made for one never work in another.
-	labelSign    = "resilient-hospital/entry/v1/sign"
-	labelKey     = "resilient-hospital/entry/v1/entry-key"
-	labelContent = "resilient-hospital/entry/v1/content"
+	labelSign     = "resilient-hospital/entry/v1/sign"
+	labelKey      = "resilient-hospital/entry/v1/entry-key"
+	labelContent  = "resilient-hospital/entry/v1/content"
+	labelAnnounce = "resilient-hospital/sealing-key/v1/sign"
+	labelResealed = "resilient-hospital/entry/v1/resealed-key"
 )
 
 var (
@@ -134,6 +136,12 @@ func Seal(h Header, content []byte, receivers map[string]hpke.PublicKey, signer 
 }
 
 func sign(body []byte, hospital string, key ed25519.PrivateKey) ([]byte, error) {
+	return signWith(labelSign, body, hospital, key, maxEntry)
+}
+
+// signWith makes a COSE_Sign1 message. The label keeps one kind of signed
+// message from passing for another.
+func signWith(label string, body []byte, hospital string, key ed25519.PrivateKey, limit int) ([]byte, error) {
 	s, err := cose.NewSigner(cose.AlgorithmEdDSA, key)
 	if err != nil {
 		return nil, err
@@ -142,11 +150,11 @@ func sign(body []byte, hospital string, key ed25519.PrivateKey) ([]byte, error) 
 	m.Headers.Protected.SetAlgorithm(cose.AlgorithmEdDSA)
 	m.Headers.Protected[cose.HeaderLabelKeyID] = []byte(hospital)
 	m.Payload = body
-	if err := m.Sign(rand.Reader, []byte(labelSign), s); err != nil {
+	if err := m.Sign(rand.Reader, []byte(label), s); err != nil {
 		return nil, err
 	}
 	raw, err := m.MarshalCBOR()
-	if err == nil && len(raw) > maxEntry {
+	if err == nil && len(raw) > limit {
 		return nil, ErrTooLarge
 	}
 	return raw, err
@@ -168,46 +176,21 @@ func (e *Entry) Receivers() []string { return slices.Sorted(maps.Keys(e.payload.
 // Verify checks who signed an entry and that nothing in it changed. It needs
 // no secret and reads no clock, so every hospital gets the same answer.
 func Verify(raw []byte, dir Directory) (*Entry, error) {
-	if len(raw) > maxEntry {
-		return nil, ErrTooLarge
-	}
 	raw = bytes.Clone(raw) // the caller may reuse its buffer
-	m := cose.NewSign1Message()
-	if err := m.UnmarshalCBOR(raw); err != nil {
-		return nil, ErrMalformed
-	}
-	// The unprotected header is not signed, so it must be empty. Any other way
-	// to write the same message is refused too.
-	if again, err := m.MarshalCBOR(); err != nil || len(m.Headers.Unprotected) != 0 || !bytes.Equal(again, raw) {
-		return nil, ErrMalformed
-	}
-	alg, err := m.Headers.Protected.Algorithm()
-	kid, ok := m.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
-	if err != nil || alg != cose.AlgorithmEdDSA || !ok || len(m.Headers.Protected) != 2 {
-		return nil, ErrMalformed
-	}
-
-	pub, ok := dir.SigningKey(string(kid))
-	if !ok || len(pub) != ed25519.PublicKeySize {
-		return nil, ErrSignature
-	}
-	v, err := cose.NewVerifier(cose.AlgorithmEdDSA, pub)
+	body, kid, err := verifySigned(labelSign, raw, dir, maxEntry)
 	if err != nil {
-		return nil, ErrSignature
-	}
-	if err := m.Verify([]byte(labelSign), v); err != nil {
-		return nil, ErrSignature
+		return nil, err
 	}
 
 	// Signed by kid. Only now decode what it says.
 	e := &Entry{raw: raw}
-	if err := decMode.Unmarshal(m.Payload, &e.payload); err != nil {
+	if err := decMode.Unmarshal(body, &e.payload); err != nil {
 		return nil, ErrMalformed
 	}
 	if err := decMode.Unmarshal(e.payload.Header, &e.header); err != nil {
 		return nil, ErrMalformed
 	}
-	if e.header.Hospital != string(kid) {
+	if e.header.Hospital != kid {
 		return nil, ErrSignature // a hospital signs only its own entries
 	}
 	if e.header.validate() != nil || len(e.payload.Grants) == 0 || len(e.payload.Grants) > maxReceivers {
@@ -226,10 +209,46 @@ func Verify(raw []byte, dir Directory) (*Entry, error) {
 	if again, err := encMode.Marshal(e.header); err != nil || !bytes.Equal(again, e.payload.Header) {
 		return nil, ErrMalformed
 	}
-	if again, err := encMode.Marshal(e.payload); err != nil || !bytes.Equal(again, m.Payload) {
+	if again, err := encMode.Marshal(e.payload); err != nil || !bytes.Equal(again, body) {
 		return nil, ErrMalformed
 	}
 	return e, nil
+}
+
+// verifySigned checks a COSE_Sign1 message made by signWith with the same
+// label, against the signing key the directory lists for its key ID. It
+// returns the signed body, not yet decoded, and who signed it.
+func verifySigned(label string, raw []byte, dir Directory, limit int) ([]byte, string, error) {
+	if len(raw) > limit {
+		return nil, "", ErrTooLarge
+	}
+	m := cose.NewSign1Message()
+	if err := m.UnmarshalCBOR(raw); err != nil {
+		return nil, "", ErrMalformed
+	}
+	// The unprotected header is not signed, so it must be empty. Any other way
+	// to write the same message is refused too.
+	if again, err := m.MarshalCBOR(); err != nil || len(m.Headers.Unprotected) != 0 || !bytes.Equal(again, raw) {
+		return nil, "", ErrMalformed
+	}
+	alg, err := m.Headers.Protected.Algorithm()
+	kid, ok := m.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
+	if err != nil || alg != cose.AlgorithmEdDSA || !ok || len(m.Headers.Protected) != 2 {
+		return nil, "", ErrMalformed
+	}
+
+	pub, ok := dir.SigningKey(string(kid))
+	if !ok || len(pub) != ed25519.PublicKeySize {
+		return nil, "", ErrSignature
+	}
+	v, err := cose.NewVerifier(cose.AlgorithmEdDSA, pub)
+	if err != nil {
+		return nil, "", ErrSignature
+	}
+	if err := m.Verify([]byte(label), v); err != nil {
+		return nil, "", ErrSignature
+	}
+	return m.Payload, string(kid), nil
 }
 
 // Expired reports whether the entry is past its expiry. Verify reads no clock,

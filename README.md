@@ -150,6 +150,8 @@ Surgery: operating rooms, readiness and handover after the operation: [docs/surg
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
 
+A new sealing key every week, and old ones destroyed once no waiting message needs them: [docs/key-rotation.md](docs/key-rotation.md).
+
 ## Joining the network
 
 ```mermaid
