@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -31,9 +32,9 @@ func TestHTTPSInitAndServe(t *testing.T) {
 
 func TestPlainListenOffLoopbackIsRefused(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "n.yaml")
-	os.WriteFile(cfg, []byte("hospital: B\ndepartments: [admission]\ngateway: true\nlisten: \":0\"\ndata: ./d\nnetwork: ./n.yaml\n"), 0o600)
+	os.WriteFile(cfg, []byte("hospital: B\ndepartments: [admission]\ngateway: true\nlisten: \":0\"\ndata: "+t.TempDir()+"\nnetwork: ./n.yaml\n"), 0o600)
 	var out bytes.Buffer
-	if err := run(t.Context(), []string{"-config", cfg}, &out); err == nil {
+	if err := run(t.Context(), []string{"-config", cfg}, io.Discard, &out); err == nil {
 		t.Fatal("plain HTTP on every interface was allowed")
 	}
 }
@@ -56,12 +57,18 @@ func TestServesHTTPSAndRedirectsPlainHTTP(t *testing.T) {
 	httpsAddr, plainAddr := freeAddr(t), freeAddr(t)
 	cfg := filepath.Join(t.TempDir(), "n.yaml")
 	body := "hospital: B\ndepartments: [admission]\ngateway: true\nlisten: \"" + httpsAddr + "\"\nredirect_listen: \"" + plainAddr +
-		"\"\ndata: ./d\nnetwork: ./n.yaml\ntls:\n  cert: " + filepath.Join(dir, "server.pem") + "\n  key: " + filepath.Join(dir, "server-key.pem") + "\n"
+		"\"\ndata: " + t.TempDir() + "\nnetwork: ./n.yaml\ntls:\n  cert: " + filepath.Join(dir, "server.pem") + "\n  key: " + filepath.Join(dir, "server-key.pem") + "\n"
 	os.WriteFile(cfg, []byte(body), 0o600)
 
 	ctx := t.Context()
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, []string{"-config", cfg}, &out) }()
+	go func() { done <- run(ctx, []string{"-config", cfg}, io.Discard, &out) }()
+	// The node closes its database before the temp folders are removed.
+	t.Cleanup(func() {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
 
 	ca, _ := os.ReadFile(filepath.Join(dir, "ca.pem"))
 	roots := x509.NewCertPool()
