@@ -89,6 +89,7 @@ func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Opti
 
 	n := &Node{DB: db, Log: log, Status: feed.NewStatus(names), Audit: trail, Staff: staff.New(cfg, db, log, trail, logger)}
 	n.Hospital = hospital.New(cfg, db, log, n.Staff, trail, logger)
+	n.Hospital.Heard = n.Status.Snapshot
 	n.reader = &feed.Reader{
 		DB: db, Log: log, Status: n.Status, Logger: logger,
 		Every: opt.Every, MaxWait: opt.MaxWait, Apply: n.apply,

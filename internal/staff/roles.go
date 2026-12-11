@@ -22,6 +22,7 @@ const (
 	// which is also the emergency (M1-02): see CanIn.
 	OpenProvisional Action = "patient.provisional"
 	WriteStay       Action = "stay.write"
+	Discharge       Action = "stay.discharge" // by the responsible team's doctor (M1-07)
 	WriteBeds       Action = "beds.write"
 	Appointments    Action = "appointments.write"
 	WriteCare       Action = "care.write"
@@ -63,7 +64,7 @@ var roles = map[string]role{
 	"admission_clerk": {[]string{"admission"},
 		[]Action{ReadIdentity, Register, WriteStay, WriteBeds, Appointments}},
 	"doctor": {[]string{"maternity", "surgery"},
-		[]Action{ReadIdentity, ReadClinical, WriteCare, MakeRequest, ShareFile, AskTransfer, OpenProvisional}},
+		[]Action{ReadIdentity, ReadClinical, WriteCare, MakeRequest, ShareFile, AskTransfer, OpenProvisional, Discharge}},
 	"nurse": {[]string{"maternity", "surgery"}, // and midwife
 		[]Action{ReadIdentity, ReadClinical, WriteCare, GiveMedicine, Collect, AcceptPatient, OpenProvisional}},
 	"lab_technician": {[]string{"laboratory"},

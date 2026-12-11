@@ -245,4 +245,45 @@ CREATE INDEX requests_to ON requests (to_dept, state);
 CREATE INDEX requests_from ON requests (from_dept, created_at);
 CREATE INDEX requests_patient ON requests (patient);
 `,
+	// 5: stays and beds (issue #31).
+	`
+CREATE TABLE stay_events (
+	id         TEXT PRIMARY KEY, -- the event's ID
+	stay       TEXT NOT NULL,
+	type       TEXT NOT NULL,
+	department TEXT NOT NULL, -- who wrote it
+	at         TEXT NOT NULL,
+	by         TEXT NOT NULL,
+	data       TEXT NOT NULL
+) STRICT;
+CREATE INDEX stay_events_stay ON stay_events (stay, at);
+
+-- Worked out again from stay_events and accepted handovers.
+CREATE TABLE stays (
+	id          TEXT PRIMARY KEY,
+	patient     TEXT NOT NULL,
+	reason      TEXT NOT NULL,
+	opened_in   TEXT NOT NULL,
+	responsible TEXT NOT NULL,
+	opened_at   TEXT NOT NULL,
+	opened_by   TEXT NOT NULL,
+	open        INTEGER NOT NULL CHECK (open IN (0, 1)),
+	closed_at   TEXT NOT NULL,
+	closed_by   TEXT NOT NULL
+) STRICT;
+CREATE INDEX stays_patient ON stays (patient, open);
+CREATE INDEX stays_responsible ON stays (responsible, open);
+
+-- A bed's ID starts with its department, its only writer.
+CREATE TABLE beds (
+	id         TEXT PRIMARY KEY,
+	department TEXT NOT NULL,
+	label      TEXT NOT NULL,
+	state      TEXT NOT NULL CHECK (state IN ('free', 'used', 'to_clean', 'closed')),
+	patient    TEXT NOT NULL,
+	stay       TEXT NOT NULL,
+	at         TEXT NOT NULL
+) STRICT;
+CREATE INDEX beds_stay ON beds (stay) WHERE stay <> '';
+`,
 }

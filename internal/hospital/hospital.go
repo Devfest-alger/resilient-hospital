@@ -46,6 +46,10 @@ type Service struct {
 	here   []string // the departments this node runs
 	logger *slog.Logger
 	now    func() time.Time
+
+	// Heard, if set, says when each sibling was last heard, for the bed
+	// overview.
+	Heard func() []feed.SiblingState
 }
 
 // New makes the service of the node described by cfg.
@@ -58,7 +62,7 @@ func New(cfg *config.Config, db *sql.DB, log *feed.Log, st *staff.Service, a Aud
 
 // Apply runs in the transaction that saves an event from another node.
 func (s *Service) Apply(ctx context.Context, tx *sql.Tx, e feed.Event) error {
-	if !strings.HasPrefix(e.Type, "patient.") && !strings.HasPrefix(e.Type, "request.") {
+	if !slices.ContainsFunc([]string{"patient.", "request.", "stay.", "bed."}, func(p string) bool { return strings.HasPrefix(e.Type, p) }) {
 		return nil
 	}
 	// A department node runs the one department it is named after. A gateway
@@ -82,8 +86,13 @@ func (s *Service) Apply(ctx context.Context, tx *sql.Tx, e feed.Event) error {
 // apply makes the change an event describes. from are the departments of the
 // node that wrote it.
 func (s *Service) apply(ctx context.Context, tx *sql.Tx, from []string, e feed.Event) error {
-	if strings.HasPrefix(e.Type, "request.") {
+	switch {
+	case strings.HasPrefix(e.Type, "request."):
 		return s.applyRequest(ctx, tx, from, e)
+	case strings.HasPrefix(e.Type, "stay."):
+		return s.applyStay(ctx, tx, from, e)
+	case strings.HasPrefix(e.Type, "bed."):
+		return applyBed(ctx, tx, from, e)
 	}
 	return applyPatient(ctx, tx, from, e)
 }
@@ -147,7 +156,10 @@ func refuse(w http.ResponseWriter, status int, code, message string) {
 
 func (s *Service) fail(w http.ResponseWriter, err error) {
 	var exists *ExistsError
+	var open *OpenRequestsError
 	switch {
+	case errors.As(err, &open):
+		send(w, http.StatusConflict, reply{Data: open.Requests, Error: &failure{"decide", err.Error()}})
 	case errors.As(err, &exists):
 		send(w, http.StatusConflict, reply{Data: exists.Patient, Error: &failure{"exists", err.Error()}})
 	case errors.Is(err, ErrNotFound):

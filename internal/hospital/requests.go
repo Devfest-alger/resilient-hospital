@@ -177,7 +177,7 @@ func (s *Service) Send(ctx context.Context, by string, in RequestIn) (Request, e
 	}
 	id := "R" + ulid.Make().String()
 	d := requestData{Department: in.From, Patient: in.Patient, Kind: in.Kind, To: in.To, Priority: in.Priority, Reason: in.Reason}
-	if _, err := s.writeTo(ctx, []string{in.From, in.To}, by, reqCreated, id, d, func(tx *sql.Tx) error {
+	if _, err := s.writeTo(ctx, recipientsOf(in.Kind, in.From, in.To), by, reqCreated, id, d, func(tx *sql.Tx) error {
 		_, err := s.patient(ctx, tx, in.Patient)
 		return err
 	}); err != nil {
@@ -224,7 +224,7 @@ func (s *Service) Act(ctx context.Context, by, id string, a Action, step, reason
 			return invalid("not possible from %s", r.State)
 		}
 		return nil
-	}, func() []string { return []string{r.From, r.To} })
+	}, func() []string { return recipientsOf(r.Kind, r.From, r.To) })
 	if err != nil {
 		return Request{}, err
 	}
@@ -249,7 +249,7 @@ func (s *Service) Cancel(ctx context.Context, by, id string) (Request, error) {
 			return invalid("not possible from %s", r.State)
 		}
 		return nil
-	}, func() []string { return []string{r.From, r.To} })
+	}, func() []string { return recipientsOf(r.Kind, r.From, r.To) })
 	if err != nil {
 		return Request{}, err
 	}
@@ -279,6 +279,16 @@ func (s *Service) writeLater(ctx context.Context, by, id, typ string, d *request
 		return feed.Event{}, err
 	}
 	return e, tx.Commit()
+}
+
+// recipientsOf: a request goes to its two departments (and the gateway). A
+// handover goes everywhere, because it changes who is responsible for the
+// patient, which every department shows.
+func recipientsOf(kind, from, to string) []string {
+	if kind == "handover" {
+		return config.Departments
+	}
+	return []string{from, to}
 }
 
 // next is the state after a worker event, and whether it is allowed.
@@ -338,6 +348,12 @@ func (s *Service) applyRequest(ctx context.Context, tx *sql.Tx, from []string, e
 	if err != nil || !ok {
 		return err
 	}
+	if r.Kind == "handover" {
+		// Who is responsible for the patient may have changed.
+		if err := rebuildStaysOf(ctx, tx, r.Patient); err != nil {
+			return err
+		}
+	}
 	// The demand reached the department doing the work, which has not
 	// started: cancel at once.
 	if e.Type == reqCancelAsked && slices.Contains(s.here, r.To) && (r.State == Requested || r.State == Accepted) {
@@ -345,7 +361,7 @@ func (s *Service) applyRequest(ctx context.Context, tx *sql.Tx, from []string, e
 		if err != nil {
 			return err
 		}
-		c, err := s.log.Append(ctx, tx, feed.Draft{Type: reqCancelled, By: "system", To: []string{r.From, r.To}, Subject: r.ID, Data: raw})
+		c, err := s.log.Append(ctx, tx, feed.Draft{Type: reqCancelled, By: "system", To: recipientsOf(r.Kind, r.From, r.To), Subject: r.ID, Data: raw})
 		if err != nil {
 			return err
 		}
