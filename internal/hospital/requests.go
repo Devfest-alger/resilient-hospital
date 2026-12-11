@@ -93,6 +93,8 @@ type RequestIn struct {
 	// Medicine requests may name the medicine and how much (both or neither).
 	Medicine string `json:"medicine,omitempty"`
 	Quantity int    `json:"quantity,omitempty"`
+	// A handover from surgery tells the next team what to watch.
+	Handover *HandoverNote `json:"handover,omitempty"`
 }
 
 // Request is one request as this node knows it.
@@ -136,6 +138,11 @@ type Request struct {
 	Slot   *Slot          `json:"slot,omitempty"`
 	Report *ImagingReport `json:"report,omitempty"`
 
+	// Surgery: the readiness list, and why it started with an item missing.
+	Readiness   *Readiness    `json:"readiness,omitempty"`
+	StartReason string        `json:"start_reason,omitempty"`
+	Handover    *HandoverNote `json:"handover,omitempty"`
+
 	source string // feed and number of the created event
 	seq    int64
 }
@@ -144,13 +151,14 @@ type Request struct {
 type requestData struct {
 	Department string `json:"department"` // who writes it
 	// created only:
-	Patient  string `json:"patient,omitempty"`
-	Kind     string `json:"kind,omitempty"`
-	To       string `json:"to,omitempty"`
-	Priority string `json:"priority,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Medicine string `json:"medicine,omitempty"`
-	Quantity int    `json:"quantity,omitempty"`
+	Patient  string        `json:"patient,omitempty"`
+	Kind     string        `json:"kind,omitempty"`
+	To       string        `json:"to,omitempty"`
+	Priority string        `json:"priority,omitempty"`
+	Reason   string        `json:"reason,omitempty"`
+	Medicine string        `json:"medicine,omitempty"`
+	Quantity int           `json:"quantity,omitempty"`
+	Handover *HandoverNote `json:"handover,omitempty"`
 	// step only:
 	Step string `json:"step,omitempty"`
 	// lab steps: the specimen with collected, the verified values with
@@ -163,6 +171,8 @@ type requestData struct {
 	Slot *Slot `json:"slot,omitempty"`
 	// imaging: the report, with released.
 	Report *ImagingReport `json:"report,omitempty"`
+	// surgery: the readiness list, with ready.
+	Readiness *Readiness `json:"readiness,omitempty"`
 }
 
 func cleanText(s string, max int) (string, bool) {
@@ -193,6 +203,18 @@ func (in RequestIn) check() (RequestIn, error) {
 	case !medicineName.MatchString(in.Medicine) || in.Quantity < 1 || in.Quantity > maxQuantity:
 		return in, invalid("name the medicine and a quantity of 1 to %d", maxQuantity)
 	}
+	switch {
+	case in.Handover != nil && in.Kind != "handover":
+		return in, invalid("only a handover carries a handover note")
+	case in.Handover == nil && in.Kind == "handover" && in.From == "surgery":
+		return in, invalid("a handover after an operation needs its note")
+	case in.Handover != nil:
+		h, err := in.Handover.check()
+		if err != nil {
+			return in, err
+		}
+		in.Handover = &h
+	}
 	if in.Priority != "urgent" && in.Priority != "normal" {
 		return in, invalid("priority is urgent or normal")
 	}
@@ -215,7 +237,7 @@ func (s *Service) Send(ctx context.Context, by string, in RequestIn) (Request, e
 	}
 	id := "R" + ulid.Make().String()
 	d := requestData{Department: in.From, Patient: in.Patient, Kind: in.Kind, To: in.To, Priority: in.Priority, Reason: in.Reason,
-		Medicine: in.Medicine, Quantity: in.Quantity}
+		Medicine: in.Medicine, Quantity: in.Quantity, Handover: in.Handover}
 	if _, err := s.writeTo(ctx, recipientsOf(in.Kind, in.From, in.To), by, reqCreated, id, d, func(tx *sql.Tx) error {
 		_, err := s.patient(ctx, tx, in.Patient)
 		return err
@@ -462,12 +484,12 @@ func rebuild(ctx context.Context, tx *sql.Tx, id string) (Request, bool, error) 
 	}
 	c := all[i]
 	in, err := (RequestIn{Patient: c.d.Patient, Kind: c.d.Kind, From: c.dept, To: c.d.To, Priority: c.d.Priority, Reason: c.d.Reason,
-		Medicine: c.d.Medicine, Quantity: c.d.Quantity}).check()
+		Medicine: c.d.Medicine, Quantity: c.d.Quantity, Handover: c.d.Handover}).check()
 	if err != nil || in.Patient == "" {
 		return Request{}, false, nil // a bad request is never shown
 	}
 	r := Request{ID: id, Patient: in.Patient, Kind: in.Kind, From: in.From, To: in.To, Priority: in.Priority, Reason: in.Reason,
-		Medicine: in.Medicine, Quantity: in.Quantity, CreatedAt: c.at, CreatedBy: c.by, State: Requested, source: c.source, seq: c.seq}
+		Medicine: in.Medicine, Quantity: in.Quantity, Handover: in.Handover, CreatedAt: c.at, CreatedBy: c.by, State: Requested, source: c.source, seq: c.seq}
 	for _, e := range all {
 		switch {
 		case e.typ == reqCancelAsked && e.dept == r.From:
@@ -490,6 +512,13 @@ func rebuild(ctx context.Context, tx *sql.Tx, id string) (Request, bool, error) 
 			}
 			if e.d.Report != nil {
 				r.Report = e.d.Report
+			}
+			if e.d.Readiness != nil {
+				r.Readiness = &Readiness{Checked: e.d.Readiness.Checked}
+				r.Readiness.Missing = missing(r)
+			}
+			if e.typ == reqStep && e.d.Step == "started" {
+				r.StartReason = e.d.Reason
 			}
 			if e.d.Dispensed != 0 {
 				given := e.d.Dispensed
@@ -533,23 +562,27 @@ func scanRequest(row interface{ Scan(...any) error }) (Request, error) {
 		return r, err
 	}
 	r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed = x.Specimen, x.Result, x.Medicine, x.Quantity, x.Dispensed
-	r.Slot, r.Report = x.Slot, x.Report
+	r.Slot, r.Report, r.Readiness, r.StartReason, r.Handover = x.Slot, x.Report, x.Readiness, x.StartReason, x.Handover
 	return r, nil
 }
 
 // requestDetails are the parts of a request that depend on its kind.
 type requestDetails struct {
-	Specimen  *Specimen      `json:"specimen,omitempty"`
-	Result    *LabResult     `json:"result,omitempty"`
-	Medicine  string         `json:"medicine,omitempty"`
-	Quantity  int            `json:"quantity,omitempty"`
-	Dispensed *int           `json:"dispensed,omitempty"`
-	Slot      *Slot          `json:"slot,omitempty"`
-	Report    *ImagingReport `json:"report,omitempty"`
+	Specimen    *Specimen      `json:"specimen,omitempty"`
+	Result      *LabResult     `json:"result,omitempty"`
+	Medicine    string         `json:"medicine,omitempty"`
+	Quantity    int            `json:"quantity,omitempty"`
+	Dispensed   *int           `json:"dispensed,omitempty"`
+	Slot        *Slot          `json:"slot,omitempty"`
+	Report      *ImagingReport `json:"report,omitempty"`
+	Readiness   *Readiness     `json:"readiness,omitempty"`
+	StartReason string         `json:"start_reason,omitempty"`
+	Handover    *HandoverNote  `json:"handover,omitempty"`
 }
 
 func details(r Request) string {
-	raw, _ := json.Marshal(requestDetails{r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed, r.Slot, r.Report}) // plain structs: cannot fail
+	raw, _ := json.Marshal(requestDetails{r.Specimen, r.Result, r.Medicine, r.Quantity, r.Dispensed, r.Slot, r.Report,
+		r.Readiness, r.StartReason, r.Handover}) // plain structs: cannot fail
 	return string(raw)
 }
 

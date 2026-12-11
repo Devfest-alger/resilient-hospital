@@ -20,6 +20,10 @@ func wanted(r Request, step string) string {
 		return "slot"
 	case r.Kind == "imaging" && step == "released":
 		return "report"
+	case r.Kind == "surgery" && step == "ready":
+		return "readiness"
+	case r.Kind == "surgery" && step == "started":
+		return "started" // carries a reason when an item is missing
 	}
 	return ""
 }
@@ -42,6 +46,9 @@ func (d requestData) carried() string {
 	if d.Report != nil {
 		got = append(got, "report")
 	}
+	if d.Readiness != nil {
+		got = append(got, "readiness")
+	}
 	switch len(got) {
 	case 0:
 		return ""
@@ -59,8 +66,12 @@ func dataStep(r Request, step string) bool {
 // stepData checks the data a step carries.
 func stepData(r Request, step string, d requestData) bool {
 	want := wanted(r, step)
-	if want == "entered" {
-		want = ""
+	if want == "entered" || want == "started" {
+		if d.carried() != "" {
+			return false
+		}
+		// Starting with an item missing needs a reason.
+		return want == "entered" || len(missing(r)) == 0 || d.Reason != ""
 	}
 	if d.carried() != want {
 		return false
@@ -76,6 +87,8 @@ func stepData(r Request, step string, d requestData) bool {
 		return d.Slot.valid()
 	case "report":
 		return d.Report.valid()
+	case "readiness":
+		return d.Readiness.valid()
 	}
 	return true
 }

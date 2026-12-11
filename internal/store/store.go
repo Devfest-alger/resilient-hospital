@@ -370,4 +370,23 @@ CREATE TABLE image_parts (
 	PRIMARY KEY (request, sha256, part)
 ) STRICT;
 `,
+	// 9: operating rooms (issue #36).
+	`
+CREATE TABLE rooms (
+	department TEXT NOT NULL,
+	label      TEXT NOT NULL,
+	at         TEXT NOT NULL,
+	by         TEXT NOT NULL,
+	PRIMARY KEY (department, label)
+) STRICT;
+
+CREATE TABLE room_cleanings (
+	id         TEXT PRIMARY KEY, -- the event's ID
+	department TEXT NOT NULL,
+	label      TEXT NOT NULL,
+	at         TEXT NOT NULL,
+	by         TEXT NOT NULL
+) STRICT;
+CREATE INDEX room_cleanings_room ON room_cleanings (department, label, at);
+`,
 }

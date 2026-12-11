@@ -159,6 +159,7 @@ func TestCancelBeforeAndAfterWorkStarts(t *testing.T) {
 	}
 	b := send1(t, n, RequestIn{Patient: p, Kind: "surgery", From: "maternity", Priority: "normal", Reason: "invented"})
 	n.Act(ctx, "sur-1", b.ID, Accept, "", "")
+	theatre(t, n, "theatre-1")
 	if _, err := n.Schedule(ctx, "sur-1", b.ID, slotAt("theatre-1", 600, 90)); err != nil {
 		t.Fatal(err)
 	}

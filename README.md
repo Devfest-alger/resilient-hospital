@@ -144,6 +144,8 @@ Pharmacy: dispensing and refilling cupboards: [docs/pharmacy.md](docs/pharmacy.m
 
 Radiology: rooms, reports and the key image: [docs/radiology.md](docs/radiology.md).
 
+Surgery: operating rooms, readiness and handover after the operation: [docs/surgery.md](docs/surgery.md).
+
 ## Signed list of hospitals
 
 Who takes part, with which keys, valid with two of the three founders' signatures: [docs/directory.md](docs/directory.md).
