@@ -318,14 +318,28 @@ func lock(content []byte, key EntryKey, header []byte) ([]byte, error) {
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
+	// Zeros fill the compressed content to the next size, so a watcher sees
+	// three sizes of record, not the size of what each one says.
+	plain := small.Bytes()
+	for _, size := range paddedSizes {
+		if len(plain) <= size {
+			plain = append(plain, make([]byte, size-len(plain))...)
+			break
+		}
+	}
 	aead, err := chacha20poly1305.NewX(key[:])
 	if err != nil {
 		return nil, err
 	}
-	nonce := make([]byte, aead.NonceSize(), aead.NonceSize()+small.Len()+aead.Overhead())
+	nonce := make([]byte, aead.NonceSize(), aead.NonceSize()+len(plain)+aead.Overhead())
 	rand.Read(nonce)
-	return aead.Seal(nonce, nonce, small.Bytes(), bind(labelContent, "", header)), nil
+	return aead.Seal(nonce, nonce, plain, bind(labelContent, "", header)), nil
 }
+
+// paddedSizes are the sizes locked content is filled to: 4, 16 and 64 KB.
+// The last has room for zlib's few bytes of overhead on MaxContent bytes that
+// do not compress.
+var paddedSizes = [...]int{4 << 10, 16 << 10, MaxContent + 64}
 
 func unlock(locked []byte, key EntryKey, header []byte) ([]byte, error) {
 	aead, err := chacha20poly1305.NewX(key[:])
@@ -337,7 +351,11 @@ func unlock(locked []byte, key EntryKey, header []byte) ([]byte, error) {
 	if err != nil {
 		return nil, ErrCannotOpen
 	}
-	r, err := zlib.NewReader(bytes.NewReader(small))
+	// zlib marks its own end: what follows is the padding. A bytes.Reader is
+	// read byte by byte, so after the stream it holds exactly the padding.
+	// Entries written before padding have none.
+	in := bytes.NewReader(small)
+	r, err := zlib.NewReader(in)
 	if err != nil {
 		return nil, ErrMalformed
 	}
@@ -348,6 +366,11 @@ func unlock(locked []byte, key EntryKey, header []byte) ([]byte, error) {
 	}
 	if len(content) > MaxContent {
 		return nil, ErrTooLarge
+	}
+	// Zeros only, so the locked content has one way to be written.
+	padding := small[len(small)-in.Len():]
+	if len(padding) > 0 && (padding[0] != 0 || !bytes.Equal(padding[1:], padding[:len(padding)-1])) {
+		return nil, ErrMalformed
 	}
 	if cbor.Wellformed(content) != nil {
 		return nil, ErrMalformed

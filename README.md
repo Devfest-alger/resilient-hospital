@@ -152,6 +152,8 @@ Who takes part, with which keys, valid with two of the three founders' signature
 
 A new sealing key every week, and old ones destroyed once no waiting message needs them: [docs/key-rotation.md](docs/key-rotation.md).
 
+Every record filled to 4, 16 or 64 KB, so its size tells a watcher little: [docs/message-size.md](docs/message-size.md).
+
 ## Joining the network
 
 ```mermaid
