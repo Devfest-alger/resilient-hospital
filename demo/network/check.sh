@@ -8,9 +8,13 @@ failed=0
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; failed=1; }
 
+# From this computer. "localhost": Windows' curl matches no IP address in a
+# certificate. --ssl-no-revoke: it also wants a revocation list, which our own
+# authority has none of; curl elsewhere ignores the option.
+CURL=(curl -s -m 2 --ssl-no-revoke)
 healthy() { # port, authority file
 	for _ in $(seq 30); do
-		[ "$(curl -s -m 2 --cacert "$2" "https://127.0.0.1:$1/healthz")" = ok ] && return 0
+		[ "$("${CURL[@]}" --cacert "$2" "https://localhost:$1/healthz")" = ok ] && return 0
 		sleep 1
 	done
 	return 1
@@ -36,7 +40,7 @@ for pair in a:2 a:3 b:1 b:3 c:1 c:2; do
 done
 six_departments() { # they find each other within a few seconds of starting
 	for _ in $(seq 30); do
-		[ "$(curl -s -m 2 --cacert ../hospital-a/generated/ca.pem https://127.0.0.1:18080/api/departments/status |
+		[ "$("${CURL[@]}" --cacert ../hospital-a/generated/ca.pem https://localhost:18080/api/departments/status |
 			grep -o '"reachable":true' | wc -l)" -eq 6 ] && return 0
 		sleep 1
 	done
