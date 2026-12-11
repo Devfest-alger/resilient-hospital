@@ -115,6 +115,21 @@ To watch the three hospitals talk, and cut one with a switch, open the test
 page at http://127.0.0.1:8081/side.html after `make up`:
 see [docs/test-page.md](docs/test-page.md).
 
+### Core 1 demo
+
+One command plays the whole Core 1 story: start, exchange a message, stop B,
+send while it is down, restart B, then stop a lighthouse. It needs Podman,
+bash and curl, like `make up`:
+
+```sh
+make demo-core
+```
+
+Follow it live at http://127.0.0.1:8081/side.html. It ends with "everything
+passed" or names what failed, and writes a report with measured times to
+`demo/network/generated/core1-report.md`. A report of one run:
+[docs/core1-report.md](docs/core1-report.md).
+
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 
