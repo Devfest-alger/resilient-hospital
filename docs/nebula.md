@@ -74,7 +74,11 @@ sign. The restriction was not tried together with `unsafe_routes`.
 
 **Consequence:** with unlimited authorities, any one of the three can issue a
 certificate carrying another hospital's address. A Nebula address alone does not
-prove which hospital is calling, which affects #4 and #7.
+prove which hospital is calling.
+
+**Decided:** a caller is identified by its keys in the signed list, with mutual
+TLS inside Nebula (#7). Nebula only admits machines and carries the traffic.
+See [enrolment.md](enrolment.md).
 
 ## Linux and macOS
 

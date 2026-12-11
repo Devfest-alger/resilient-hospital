@@ -315,6 +315,19 @@ func (l *List) SealingKey(name string) (hpke.PublicKey, bool) {
 	return k, true
 }
 
+// NebulaCAs is the content of a node's pki.ca: the authority of every listed
+// hospital. A partner is signed by the hospital that sponsors it, so no
+// authority of its own is ever trusted.
+func (l *List) NebulaCAs() string {
+	var b strings.Builder
+	for _, m := range l.content.Members {
+		if m.Type == "hospital" {
+			b.WriteString(strings.TrimSpace(m.NebulaCA) + "\n")
+		}
+	}
+	return b.String()
+}
+
 func (m Member) clone() Member {
 	m.SigningKey = bytes.Clone(m.SigningKey)
 	m.SealingKey = bytes.Clone(m.SealingKey)

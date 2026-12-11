@@ -76,6 +76,17 @@ imports:**
 ./bin/hospital directory import -data ./data -file network.signed -fingerprint <hex>
 ```
 
+## The trusted Nebula authorities
+
+A node's `pki.ca` is built from the accepted list, never collected by hand:
+
+```sh
+./bin/hospital directory nebula-ca -data ./data > trusted.crt
+```
+
+It holds the authority of every listed hospital. See
+[enrolment.md](enrolment.md).
+
 ## Change the list
 
 Edit the draft, raise `version`, then `create`, `sign` twice, and `import`
