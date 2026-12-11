@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func open(t *testing.T, path string) {
@@ -20,6 +21,27 @@ func TestOpenTwice(t *testing.T) {
 	path := filepath.Join(t.TempDir(), File)
 	open(t, path)
 	open(t, path) // migrations already run: nothing to do, no error
+}
+
+// A node can be opened while another process is writing.
+func TestOpenWhileAnotherWrites(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), File)
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, nil) // holds the write lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	start := time.Now()
+	open(t, path)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("opening waited %s for the writer", took)
+	}
 }
 
 func TestSettings(t *testing.T) {

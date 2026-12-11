@@ -53,12 +53,25 @@ func setUp(ctx context.Context, db *sql.DB) error {
 
 // migrate runs the migrations the database has not seen yet, all in one
 // transaction. PRAGMA user_version counts the ones already run.
+//
+// With nothing to run, it only reads. Taking the write lock to change nothing
+// made opening fail while another process kept writing: SQLite's lock has no
+// queue, so a busy writer can keep the others out for all of busy_timeout.
 func migrate(ctx context.Context, db *sql.DB) error {
+	var version int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version == len(migrations) {
+		return nil
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// Again, now that nobody else can write: another process may have just
+	// run them.
 	var done int
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&done); err != nil {
 		return err
