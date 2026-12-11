@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError } from '../../api/client'
 import { staffName } from '../../api/directory'
 import { acceptRequest, declineRequest, enterResult, getResult, releaseResult, stepRequest } from '../../api/requests'
 import type { LabValue, Request } from '../../api/types'
@@ -15,6 +14,7 @@ import { useLanguage } from '../../i18n/i18n'
 import { useSession } from '../../session/SessionProvider'
 import { DeclineForm } from './DeclineForm'
 import styles from './Inbox.module.css'
+import { actionError } from './actionError'
 
 const EMPTY_ROW: LabValue = { test: '', value: '', unit: '' }
 
@@ -194,7 +194,7 @@ export function LabDetail({ request: r }: { request: Request }) {
 
       {error && (
         <p role="alert" className={styles.alert}>
-          {error instanceof ApiError && error.code === 'no_access' ? t('error.no_access') : t('error.unknown')}
+          {t(actionError(error))}
         </p>
       )}
       <p className={styles.note}>{t('lab.note', { the: t(`department.the.${r.from}` as TextKey).toLowerCase() })}</p>
