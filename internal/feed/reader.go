@@ -343,7 +343,16 @@ func (r *Reader) RestoreOnce(ctx context.Context, gateway Sibling) (more bool, e
 		if err := checkReceived(&e, e.Source); err != nil {
 			return false, errRejected{err}
 		}
-		if e.Source != r.Log.Source() { // this life's events are already here
+		if e.Source == r.Log.Source() { // this life's events are already here
+			continue
+		}
+		// After a restore, the events saved before the backup are here too.
+		// Applying them again would count a stock move twice.
+		var mine int
+		if err := r.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE id = ?`, e.ID).Scan(&mine); err != nil {
+			return false, err
+		}
+		if mine == 0 {
 			keep = append(keep, e)
 		}
 	}

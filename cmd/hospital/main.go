@@ -8,6 +8,8 @@
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain
 //	hospital staff init ...      create the first administrator
+//	hospital backup ...          save and restore a node's data, encrypted
+//	hospital demo seed ...       load the invented story into a running hospital
 package main
 
 import (
@@ -47,6 +49,10 @@ func main() {
 		err = runHTTPS(os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
 		err = runAudit(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "demo" {
+		err = runDemo(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "backup" {
+		err = runBackup(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "staff" {
 		err = runStaff(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	} else {

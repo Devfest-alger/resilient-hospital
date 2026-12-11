@@ -1,0 +1,64 @@
+# The demo's story. Invented data only.
+#
+# Every name ends in "Exemple" (مثال). Every national number starts with
+# 000000, which no real one does. There is no phone number. A test checks it:
+# internal/demo/story_test.go.
+#
+# "hospital demo seed" loads it through the API, as these people, each on the
+# node of their department. Passwords are random and written only to the
+# git-ignored demo/network/generated/ folder.
+
+staff:
+  - { id: clerk-01, name: Yasmine Exemple, roles: ["admission_clerk:admission"] }
+  - { id: midwife-01, name: Nadia Exemple, roles: ["nurse:maternity"] }
+  - { id: doctor-01, name: Karim Exemple, roles: ["doctor:maternity"] }
+  - { id: labtech-01, name: Sofiane Exemple, roles: ["lab_technician:laboratory"] }
+  - { id: biologist-01, name: Leila Exemple, roles: ["lab_doctor:laboratory"] }
+  - { id: pharmacist-01, name: Mourad Exemple, roles: ["pharmacist:pharmacy"] }
+  - { id: radiology-01, name: Samia Exemple, roles: ["radiology_staff:radiology"] }
+  - { id: surgeon-01, name: Rachid Exemple, roles: ["doctor:surgery"] }
+  - { id: nurse-02, name: Farid Exemple, roles: ["nurse:surgery"] }
+  - { id: director-01, name: Hakim Exemple, roles: ["guard_director:gateway"] }
+
+steps:
+  # Admission registers the patients.
+  - as: clerk-01
+    post: /api/patients
+    body: { name_fr: Amina Exemple, name_ar: أمينة مثال, sex: F, birth_date: "1998-03-14", nin: "000000000000000101", hospital_number: "H-0001" }
+    save: amina
+  - as: clerk-01
+    post: /api/patients
+    body: { name_fr: Karima Exemple, name_ar: كريمة مثال, sex: F, birth_date: "1991-07-02", nin: "000000000000000102", hospital_number: "H-0002" }
+    save: karima
+  - as: clerk-01
+    post: /api/patients
+    body: { name_fr: Youcef Exemple, name_ar: يوسف مثال, sex: M, birth_date: "1975-11-23", nin: "000000000000000103", hospital_number: "H-0003" }
+    save: youcef
+
+  # A woman arrives at night without papers: the midwife opens her file.
+  - as: midwife-01
+    post: /api/patients
+    body: { provisional: true, sex: F, approx_age: 30 }
+    save: unknown
+
+  # Beds of the maternity and of surgery.
+  - { as: midwife-01, post: /api/beds, body: { department: maternity, label: "01" }, save: bed-m1 }
+  - { as: midwife-01, post: /api/beds, body: { department: maternity, label: "02" } }
+  - { as: nurse-02, post: /api/beds, body: { department: surgery, label: "01" } }
+
+  # Amina is admitted to the maternity and gets a bed.
+  - as: clerk-01
+    post: /api/stays
+    body: { patient: "{amina}", reason: "Grossesse à terme, contractions (inventé)", department: maternity }
+    save: stay-amina
+  - as: midwife-01
+    post: "/api/beds/{bed-m1}/assign"
+    body: { stay: "{stay-amina}" }
+
+  # The maternity doctor asks the laboratory and the pharmacy.
+  - as: doctor-01
+    post: /api/requests
+    body: { patient: "{amina}", kind: lab, priority: urgent, reason: "Groupe sanguin et numération (inventé)" }
+  - as: doctor-01
+    post: /api/requests
+    body: { patient: "{amina}", kind: medicine, priority: normal, reason: "Fer et acide folique (inventé)" }
