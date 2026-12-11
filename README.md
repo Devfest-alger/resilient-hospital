@@ -111,6 +111,10 @@ see [docs/agreement.md](docs/agreement.md).
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 
+`hospital audit check -config <file>` also compares the audit with the last
+checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
+on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
+
 How much one hospital may ask of another, the size of a message and how a received
 note is shown: see [docs/limits.md](docs/limits.md).
 
