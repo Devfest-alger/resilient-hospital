@@ -213,8 +213,29 @@ func Verify(raw []byte, dir Directory) (*Entry, error) {
 	if e.header.validate() != nil || len(e.payload.Grants) == 0 || len(e.payload.Grants) > maxReceivers {
 		return nil, ErrMalformed
 	}
+	// Seal writes only valid receiver names. Accept nothing looser, or hospitals
+	// would store and forward odd entries. The author need not be a receiver: an
+	// access_grant is locked only for the hospital it opens a file to.
+	for name := range e.payload.Grants {
+		if !identifier.MatchString(name) {
+			return nil, ErrMalformed
+		}
+	}
+	// One entry, one set of bytes: the same data written another way (longer
+	// integers, unsorted keys) would give a second hash for the same entry.
+	if again, err := encMode.Marshal(e.header); err != nil || !bytes.Equal(again, e.payload.Header) {
+		return nil, ErrMalformed
+	}
+	if again, err := encMode.Marshal(e.payload); err != nil || !bytes.Equal(again, m.Payload) {
+		return nil, ErrMalformed
+	}
 	return e, nil
 }
+
+// Expired reports whether the entry is past its expiry. Verify reads no clock,
+// so a store or relay must call this itself at ingest and at read. Open and
+// OpenWithKey check it too.
+func (e *Entry) Expired(now time.Time) bool { return e.header.expired(now) }
 
 // Open reads the content as the hospital called name, which holds key. It
 // also returns the entry's key, which lets a hospital given access later read
