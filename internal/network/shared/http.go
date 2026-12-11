@@ -233,9 +233,15 @@ func (s *Server) fileOf(ctx context.Context, patient string, open bool) (string,
 	var file string
 	err = s.DB.QueryRowContext(ctx, `SELECT file_id FROM shared_files WHERE patient = ?`, patient).Scan(&file)
 	if err == nil {
-		return file, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+		// Linked when its opening still waited: if the others refused that
+		// opening, the file exists for nobody, and the link is dropped.
+		if _, rerr := s.Files.Read(ctx, file); !errors.Is(rerr, ErrNoFile) && !(errors.Is(rerr, ErrNoAccess) && s.Files.refusedOpening(ctx, file)) {
+			return file, nil
+		}
+		if _, err := s.DB.ExecContext(ctx, `DELETE FROM shared_files WHERE patient = ?`, patient); err != nil {
+			return "", err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
 	if d.NIN != "" {

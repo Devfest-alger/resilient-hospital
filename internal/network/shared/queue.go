@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
@@ -21,6 +22,10 @@ var send, sendNow = 15 * time.Second, 3 * time.Second
 // queue saves a sealed entry, then sends what waits, in order. A hospital cut
 // off keeps working: the entry waits, signed, and is sent on return.
 func (f *Files) queue(ctx context.Context, entryID, file string, sealed []byte) (Result, error) {
+	// One that can never be agreed would block every entry behind it.
+	if len(sealed) == 0 || len(sealed) > agree.MaxEntry {
+		return Result{}, fmt.Errorf("%w: the entry is too large to share", ErrInvalid)
+	}
 	if _, err := f.db.ExecContext(ctx, `INSERT INTO shared_queue (entry_id, file_id, sealed, queued_at) VALUES (?, ?, ?, ?)`,
 		entryID, file, sealed, f.now().Unix()); err != nil {
 		return Result{}, err
@@ -78,11 +83,18 @@ func (f *Files) flush(ctx context.Context, wait time.Duration) error {
 			d, err = f.ledger.Decision(try, position)
 		}
 		cancel()
+		if errors.Is(err, agree.ErrEntry) {
+			// Never agreed, however often it is sent: refused here, and the
+			// next one goes.
+			position, d, err = 0, rules.Decision{Answer: rules.Rejected, Reason: rules.TooLarge}, nil
+		}
 		if err != nil {
 			if !f.behind {
 				f.behind, f.round = true, Round{Started: f.now()}
 			}
-			f.db.ExecContext(ctx, `UPDATE shared_queue SET tries = tries + 1, last_error = ? WHERE seq = ?`, err.Error(), seq)
+			if _, uerr := f.db.ExecContext(ctx, `UPDATE shared_queue SET tries = tries + 1, last_error = ? WHERE seq = ?`, err.Error(), seq); uerr != nil {
+				return errors.Join(err, uerr)
+			}
 			return err
 		}
 		if _, err := f.db.ExecContext(ctx, `UPDATE shared_queue SET tries = tries + 1, last_error = '', sent_at = ?, position = ?, answer = ?, reason = ? WHERE seq = ?`,
@@ -177,6 +189,7 @@ func (f *Files) Queue(ctx context.Context) (QueueView, error) {
 		return v, err
 	}
 	defer rows.Close()
+	m, merr := f.members() // once, not once per row
 	v.Entries = []Queued{}
 	for rows.Next() {
 		var q Queued
@@ -184,7 +197,7 @@ func (f *Files) Queue(ctx context.Context) (QueueView, error) {
 		if err := rows.Scan(&q.EntryID, &q.FileID, &sealed, &q.QueuedAt, &q.Tries, &q.Error, &q.SentAt, &q.Position, &q.Answer, &q.Reason); err != nil {
 			return v, err
 		}
-		if m, err := f.members(); err == nil {
+		if merr == nil {
 			if e, err := envelope.Verify(sealed, m); err == nil {
 				q.Type = e.Header().Type
 			}
