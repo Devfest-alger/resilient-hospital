@@ -1,8 +1,13 @@
 // Command hospital runs one hospital node.
+//
+//	hospital -config <file>      run the node
+//	hospital keygen -dir <dir>   make the node's key and print its fingerprint
+//	hospital directory ...       handle the signed list of hospitals
 package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,10 +17,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
+	"github.com/Devfest-alger/resilient-hospital/internal/node"
+	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
 )
 
 func main() {
@@ -27,7 +35,7 @@ func main() {
 	} else if len(os.Args) > 1 && os.Args[1] == "audit" {
 		err = runAudit(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else {
-		err = run(ctx, os.Args[1:], os.Stderr)
+		err = run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	}
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "hospital:", err)
@@ -35,8 +43,13 @@ func main() {
 	}
 }
 
+const usage = "usage: hospital -config <file> | hospital keygen -dir <dir>"
+
 // run starts the node and serves until ctx ends.
-func run(ctx context.Context, args []string, stderr io.Writer) error {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "keygen" {
+		return nodeKeygen(args[1:], stdout, stderr)
+	}
 	flags := flag.NewFlagSet("hospital", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	path := flags.String("config", "", "path to the YAML configuration file (required)")
@@ -44,47 +57,130 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	if *path == "" || flags.NArg() > 0 {
-		return errors.New("usage: hospital -config <file>")
+		return errors.New(usage)
 	}
 	cfg, err := config.Load(*path)
 	if err != nil {
 		return err
 	}
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
-	ln, err := net.Listen("tcp", cfg.Listen)
+	n, err := node.Open(ctx, cfg, logger, node.Options{})
 	if err != nil {
 		return err
 	}
-	slog.New(slog.NewTextHandler(stderr, nil)).Info("started", "hospital", cfg.Hospital, "listen", ln.Addr().String())
-	return serve(ctx, ln)
+	defer n.Close()
+
+	screens, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	servers := []served{{newServer(routes(n.API()), nil), screens}}
+	if handler, tlsConfig := n.NodePort(); handler != nil {
+		host, _, _ := net.SplitHostPort(cfg.Listen)
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, node.Port))
+		if err != nil {
+			screens.Close()
+			return fmt.Errorf("node port: %w", err)
+		}
+		servers = append(servers, served{newServer(handler, tlsConfig), ln})
+	}
+	logger.Info("started", "hospital", cfg.Hospital, "node", cfg.Name(), "source", n.Log.Source(), "listen", screens.Addr().String())
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		n.Run(ctx)
+	}()
+	err = serve(ctx, servers...)
+	cancel()
+	wg.Wait() // the reader stops before the database closes
+	return err
 }
 
-func serve(ctx context.Context, ln net.Listener) error {
-	srv := &http.Server{
-		Handler:           routes(),
+// nodeKeygen makes the node's TLS key in dir, unless it exists, and prints
+// its fingerprint for the other nodes' configuration. It is not the
+// hospital's signing key: that one is "hospital directory keygen".
+func nodeKeygen(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("hospital keygen", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	dir := flags.String("dir", "", "the node's data folder (required)")
+	name := flags.String("name", "node", "a name written in the certificate")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *dir == "" || flags.NArg() > 0 {
+		return errors.New(usage)
+	}
+	fp, created, err := nodetls.Generate(*dir, *name)
+	if err != nil {
+		return err
+	}
+	if created {
+		fmt.Fprintln(stderr, "made a new key in", *dir)
+	} else {
+		fmt.Fprintln(stderr, "the key in", *dir, "already exists: kept")
+	}
+	fmt.Fprintln(stdout, fp)
+	return nil
+}
+
+type served struct {
+	srv *http.Server
+	ln  net.Listener
+}
+
+func newServer(h http.Handler, tlsConfig *tls.Config) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       time.Minute,
 	}
-	failed := make(chan error, 1)
-	go func() { failed <- srv.Serve(ln) }()
-	select {
-	case err := <-failed:
-		return err
-	case <-ctx.Done():
-		end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return srv.Shutdown(end)
-	}
 }
 
-func routes() http.Handler {
+// serve runs every server until ctx ends or one of them fails, then stops
+// them all.
+func serve(ctx context.Context, servers ...served) error {
+	failed := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() {
+			if s.srv.TLSConfig != nil {
+				failed <- s.srv.ServeTLS(s.ln, "", "")
+			} else {
+				failed <- s.srv.Serve(s.ln)
+			}
+		}()
+	}
+	var first error
+	select {
+	case first = <-failed:
+	case <-ctx.Done():
+	}
+	end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	errs := []error{first}
+	for _, s := range servers {
+		errs = append(errs, s.srv.Shutdown(end))
+	}
+	return errors.Join(errs...)
+}
+
+// routes returns the screens' port: health, and the node's API.
+func routes(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	// Says only that the program is alive: anyone who reaches the port can read it.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "ok\n")
 	})
+	if api != nil {
+		mux.Handle("/api/", api)
+	}
 	return mux
 }

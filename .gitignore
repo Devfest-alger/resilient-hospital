@@ -13,3 +13,5 @@ pki/
 *.db
 *.db-*
 .DS_Store
+# Demo configurations and fingerprints, made by setup.sh
+demo/*/generated/
