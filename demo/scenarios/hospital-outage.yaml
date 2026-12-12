@@ -1,0 +1,53 @@
+# Hospital B goes down, the others see it, it comes back, nothing is doubled.
+name: hospital-outage
+about: Hospital B stops. A and C see it unreachable within 30 s (spec section 9). B starts again and every agreed list is the same.
+timeout: 5m
+steps:
+  - name: stop hospital B
+    do: stop-hospital
+    hospital: B
+  - name: B's gateway is stopped
+    check: state
+    type: node
+    hospital: B
+    node: gateway
+    state: exited
+  - name: A sees B unreachable
+    check: state
+    type: reachability
+    hospital: A
+    peer: B
+    state: unreachable
+  - name: C sees B unreachable
+    check: state
+    type: reachability
+    hospital: C
+    peer: B
+    state: unreachable
+  - name: A still reaches C
+    check: state
+    type: reachability
+    hospital: A
+    peer: C
+    state: reachable
+  - name: start hospital B
+    do: start-hospital
+    hospital: B
+expect:
+  - name: A reaches B again
+    check: state
+    type: reachability
+    hospital: A
+    peer: B
+    state: reachable
+    within: 60s
+  - name: C reaches B again
+    check: state
+    type: reachability
+    hospital: C
+    peer: B
+    state: reachable
+    within: 60s
+  - name: no duplicate, every gateway holds the same agreed list
+    check: agreed
+    within: 60s

@@ -1,0 +1,26 @@
+# The hospital that leads the agreement loses power; the other two elect a new leader.
+name: leader-crash
+about: The agreement leader's gateway is killed. The two others agree on a new leader (6 to 10 s in the demo, spec section 9). The old leader starts again and catches up.
+timeout: 5m
+steps:
+  - name: cut the power of the leader's gateway
+    do: power-cut
+    hospital: leader
+    node: gateway
+  - name: the others follow a new leader
+    check: new-leader
+    within: 30s
+  - name: start the old leader's gateway
+    do: start-node
+    hospital: leader
+    node: gateway
+expect:
+  - name: the old leader's gateway runs
+    check: state
+    type: node
+    hospital: leader
+    node: gateway
+    state: running
+  - name: no duplicate, every gateway holds the same agreed list
+    check: agreed
+    within: 60s
