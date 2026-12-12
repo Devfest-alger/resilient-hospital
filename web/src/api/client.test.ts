@@ -38,6 +38,12 @@ describe('call', () => {
     await expect(call('GET', '/api/session')).rejects.toMatchObject({ code: 'offline' })
   })
 
+  it('a route this node does not have is an answer, not an outage', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('404 page not found\n', { status: 404 })))
+    await expect(call('GET', '/api/shared/P1')).rejects.toMatchObject({ code: 'not_here' })
+    expect(nodeReach.get().reachable).toBe(true)
+  })
+
   it('tells the screen when the server locked or ended the session', async () => {
     const ended = vi.fn()
     const stop = onSessionEnded(ended)

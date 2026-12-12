@@ -10,6 +10,7 @@ import { Beds } from '../screens/beds/Beds'
 import { NetworkScreen } from '../screens/network/NetworkScreen'
 import { FindPatient } from '../screens/patients/FindPatient'
 import { PatientPage } from '../screens/patients/PatientPage'
+import { SharedFile } from '../screens/shared/SharedFile'
 import { Stock } from '../screens/stock/Stock'
 import { SignIn } from '../screens/sign-in/SignIn'
 import { SessionProvider, useSession } from '../session/SessionProvider'
@@ -34,6 +35,7 @@ const router = createHashRouter([
       // a role cannot use answers no_access, and the screen says why.
       { path: 'patients', element: <FindPatient /> },
       { path: 'patients/:id', element: <PatientPage /> },
+      { path: 'patients/:id/shared', element: <SharedFile /> }, // S6, #43
       { path: 'beds', element: <Beds /> },
       { path: 'stock', element: <Stock /> },
       { path: 'staff', element: <Staff /> },

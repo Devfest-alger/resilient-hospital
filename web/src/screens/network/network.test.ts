@@ -11,6 +11,7 @@ const status: AgreementStatus = {
   this_post: 'up_to_date',
 }
 const hospital = (reachable: boolean): Hospital => ({
+  letter: 'B',
   name: { fr: 'Hôpital', ar: 'مستشفى' },
   kind: { fr: 'CHU', ar: 'مستشفى جامعي' },
   reachable,
