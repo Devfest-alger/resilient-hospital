@@ -27,8 +27,8 @@ export interface SimLink {
   up: boolean
 }
 
-// Something sent: a request between two departments, its answer, or a
-// shared entry from one hospital's gateway to another's.
+// Something sent: a request between two departments, its answer, or a copy
+// of a shared entry from one hospital's gateway to another's.
 export interface Packet {
   id: string // unique: a second copy with the same id would be a duplicate
   number: number // the sender's numbering, as in a department's feed
@@ -41,10 +41,13 @@ export interface Packet {
   path: string[] | null // while moving
   hop: number
   t: number // 0 to 1 along the current hop
-  state: 'moving' | 'waiting'
+  // moving: on a link; waiting: kept by its sender, no way leads there;
+  // queued: arrived beside a stopped department, in its queue
+  state: 'moving' | 'waiting' | 'queued'
   tries: number
   nextTry: number
   called: boolean // urgent and not received after a minute: "call them"
+  queuedAt: number
 }
 
 // A shared entry and the hospitals that stored it.
@@ -69,6 +72,7 @@ export interface SimState {
   packets: Packet[]
   entries: Entry[]
   received: Record<string, string[]> // node id → packet ids it stored
+  logs: Record<string, string[]> // hospital → the entries in its copy of the shared record
   time: number // simulated ms since 14:00:00
   counter: number // for ids
   numbers: Record<string, number> // each sender's last number
@@ -77,11 +81,14 @@ export interface SimState {
   log: LogLine[]
   auto: boolean
   nextAuto: number
+  nextSync: number
 }
 
 export const HOP_MS = 700 // simulated time to cross one link
 export const CALL_AFTER_MS = 60_000 // "Non reçue · appelez" after 1 minute (urgent)
 export const AUTO_EVERY_MS = 4_000
+export const SYNC_MS = 500 // gateways copy each other's record this often
+export const DRAIN_MS = 450 // a queue goes in one item at a time
 export const LOG_MAX = 120
 
 // Retries after 1, 2, 4… seconds, at most 30 s apart (docs/messages.md).
@@ -100,6 +107,7 @@ export function empty(): SimState {
     packets: [],
     entries: [],
     received: {},
+    logs: {},
     time: 0,
     counter: 0,
     numbers: {},
@@ -108,6 +116,7 @@ export function empty(): SimState {
     log: [],
     auto: false,
     nextAuto: AUTO_EVERY_MS,
+    nextSync: 0,
   }
 }
 
@@ -164,10 +173,12 @@ export function freeLetter(state: SimState): string {
 
 // --- routing ------------------------------------------------------------------
 
-// The shortest way over links and machines that are up. Between hospitals only
-// a direct internet link counts: a hospital does not carry another's traffic.
-export function route(state: SimState, from: string, to: string): string[] | null {
+// The shortest way over links and machines that are up, for a request inside
+// a hospital. `toStopped`: the destination itself may be stopped, its queue
+// takes the item. An internet link only leads straight to the destination.
+export function route(state: SimState, from: string, to: string, toStopped = false): string[] | null {
   const up = new Set(state.nodes.filter((n) => n.up).map((n) => n.id))
+  if (toStopped && state.nodes.some((n) => n.id === to)) up.add(to)
   if (!up.has(from) || !up.has(to)) return null
   const next = new Map<string, { n: string; internet: boolean }[]>()
   for (const l of state.links) {
