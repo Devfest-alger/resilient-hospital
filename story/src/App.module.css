@@ -37,6 +37,35 @@
   line-height: 26px;
 }
 
+/* Simulateur / Visite guidée: tabs under the place, as plain words with an
+   ink rule under the one shown. */
+.tabs {
+  display: flex;
+  gap: var(--space-4);
+  margin-inline-start: var(--space-4);
+}
+
+.tab,
+.tabOn {
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--color-text-primary);
+}
+
+.tabOn {
+  border-bottom-color: var(--color-text-primary);
+  color: var(--color-text-primary);
+}
+
 .small {
   font-size: 13px;
   line-height: 18px;
