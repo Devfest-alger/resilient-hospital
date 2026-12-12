@@ -108,6 +108,10 @@ copy `data/directory.signed`.
 
 ## Admit a new hospital (D)
 
+Before this, one hospital may invite D and give it a guest certificate, so D
+can reach the join door (#180, see [enrolment.md](enrolment.md)). The steps
+below work without it, by hand.
+
 **1. On D's own PC**, D makes its keys and its Nebula authority. Nothing private
 leaves that PC:
 
