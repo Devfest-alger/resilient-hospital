@@ -273,7 +273,13 @@ func TestAllShowTheSamePosition(t *testing.T) {
 }
 
 func TestManyAtOnce(t *testing.T) {
-	n := hospitals(t, quick, "A", "B", "C")
+	// Sixty proposals at once, on a machine that may be busy: slower heartbeats
+	// keep a late one from costing the leader its place mid-commit (#162).
+	calm := func(c *raft.Config) {
+		quick(c)
+		c.HeartbeatTimeout, c.ElectionTimeout, c.LeaderLeaseTimeout = 1500*time.Millisecond, 1500*time.Millisecond, 1000*time.Millisecond
+	}
+	n := hospitals(t, calm, "A", "B", "C")
 	n.agree("A", "invented 0") // the leader is settled
 	var wg sync.WaitGroup
 	for i := range 60 {

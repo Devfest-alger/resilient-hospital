@@ -5,9 +5,11 @@
 //	go run ./cmd/scenario -name hospital-outage
 //	go run ./cmd/scenario -all
 //	go run ./cmd/scenario -list
+//	go run ./cmd/scenario -name hospital-outage -report reports
 //
 // It exits 0 when every scenario run passed, 1 when one failed or is
-// blocked, 2 when it could not start. See docs/scenarios.md.
+// blocked or its report could not be saved, 2 when it could not start.
+// See docs/scenarios.md and docs/resilience-report.md.
 package main
 
 import (
@@ -17,8 +19,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
+	"github.com/Devfest-alger/resilient-hospital/internal/report"
 	"github.com/Devfest-alger/resilient-hospital/internal/scenario"
 )
 
@@ -34,11 +38,15 @@ func run(args []string, out, stderr io.Writer) int {
 	name := flags.String("name", "", "the scenario to run, its file name without .yaml")
 	all := flags.Bool("all", false, "run every scenario, the ones that destroy a hospital last")
 	list := flags.Bool("list", false, "list the scenarios and stop")
+	reportDir := flags.String("report", "", "after each run, save its resilience report as <folder>/<scenario>.md and .json; the folder must exist")
+	actions := flags.String("actions", "demo/simulator/generated/actions.jsonl", "the simulator's action log, read for -report")
+	overwrite := flags.Bool("overwrite", false, "with -report, replace reports already there")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	if flags.NArg() > 0 || (*name != "") == (*all || *list) || (*all && *list) {
-		fmt.Fprintln(stderr, "usage: scenario -name <scenario> | -all | -list  [-simulator http://127.0.0.1:port] [-dir demo/scenarios]")
+	if flags.NArg() > 0 || (*name != "") == (*all || *list) || (*all && *list) ||
+		(*overwrite && *reportDir == "") || (*list && *reportDir != "") {
+		fmt.Fprintln(stderr, "usage: scenario -name <scenario> | -all | -list  [-simulator http://127.0.0.1:port] [-dir demo/scenarios]  [-report <folder> [-overwrite] [-actions <file>]]")
 		return 2
 	}
 	var files []*scenario.File
@@ -64,6 +72,18 @@ func run(args []string, out, stderr io.Writer) int {
 		}
 		return 0
 	}
+	if *reportDir != "" {
+		// Checked before anything runs: a scenario may destroy a hospital,
+		// and its report must not then fail to be saved.
+		var names []string
+		for _, f := range files {
+			names = append(names, f.Name)
+		}
+		if err := report.CheckOutput(*reportDir, names, *overwrite); err != nil {
+			fmt.Fprintln(stderr, "scenario:", err)
+			return 2
+		}
+	}
 	r, err := scenario.NewRunner(*base, out)
 	if err != nil {
 		fmt.Fprintln(stderr, "scenario:", err)
@@ -76,7 +96,11 @@ func run(args []string, out, stderr io.Writer) int {
 		fmt.Fprintf(out, "%s\n", f.Name)
 		res := r.Run(ctx, f)
 		fmt.Fprintln(out, res)
-		if res.Passed {
+		saved := true
+		if *reportDir != "" {
+			saved = save(out, stderr, *reportDir, *actions, *overwrite, f.Name, res)
+		}
+		if res.Passed && saved {
 			passed++
 		}
 	}
@@ -85,4 +109,28 @@ func run(args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// save writes the run's resilience report (#123). A run that never reached
+// its first step has nothing to report.
+func save(out, stderr io.Writer, dir, actions string, overwrite bool, name string, res scenario.Result) bool {
+	if res.Record == nil {
+		fmt.Fprintf(out, "no report for %s: it did not reach its first step\n", name)
+		return true
+	}
+	log, err := report.ReadActions(actions)
+	if err != nil {
+		fmt.Fprintln(stderr, "scenario: report:", err)
+		return false
+	}
+	rep := report.Build(name, res.String(), res.Record, log)
+	paths, err := report.Write(dir, name, rep, overwrite)
+	if err != nil {
+		fmt.Fprintln(stderr, "scenario: report:", err)
+		return false
+	}
+	s := rep.Summary
+	fmt.Fprintf(out, "report %s: %d met, %d not met, %d not measured, %d not applicable\n",
+		strings.Join(paths, " "), s.Met, s.NotMet, s.NotMeasured, s.NotApplicable)
+	return true
 }
