@@ -56,3 +56,17 @@
 .error img {
   flex: none;
 }
+
+/* A list: the box with Figma's chevron, at the ending side. */
+.select {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: url('../../assets/icons/chevron.svg'); /* a file: the node's policy refuses data: images */
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  cursor: pointer;
+}
+
+:global([dir='rtl']) .select {
+  background-position: left 12px center;
+}
