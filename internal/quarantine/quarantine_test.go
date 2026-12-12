@@ -276,3 +276,26 @@ func TestBadInput(t *testing.T) {
 		t.Error("bad input changed a file")
 	}
 }
+
+// A staff screen asks one bounded page at a time (issue #51). Out of bounds
+// is invalid, and Pending still gives everything.
+func TestPendingPageIsBounded(t *testing.T) {
+	e := setup(t)
+	for _, id := range []string{"r1", "r2", "r3"} {
+		if err := e.s.Hold(ctx, referral(id, amina)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, b := range [][2]int{{0, 0}, {101, 0}, {-1, 0}, {1, -1}, {1, 10001}} {
+		if _, err := e.s.PendingPage(ctx, b[0], b[1]); !errors.Is(err, ErrInvalid) {
+			t.Errorf("limit %d offset %d: %v, want invalid", b[0], b[1], err)
+		}
+	}
+	page, err := e.s.PendingPage(ctx, 2, 1)
+	if err != nil || len(page) != 2 || page[0].EntryID != "r2" || page[1].EntryID != "r3" {
+		t.Fatalf("page: %+v %v", page, err)
+	}
+	if all, err := e.s.Pending(ctx); err != nil || len(all) != 3 {
+		t.Fatalf("pending: %d %v", len(all), err)
+	}
+}

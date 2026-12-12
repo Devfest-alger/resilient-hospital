@@ -247,3 +247,14 @@ Linux or macOS today is enough for a node. What decides the real minimum is
 the browser showing the screens, and, for the demo only, Podman's virtual
 machine on Windows and macOS (2 GB of memory given to it). Not yet measured:
 a long day of real use, and printing.
+
+## Partner laboratory relay
+
+A gateway with a checked signed directory and running agreement exposes the
+staff relay described in [partners and FHIR](docs/partners-fhir.md), with its
+[HTTP contract](docs/partners-fhir.openapi.yaml). It adds `partner-held.db` in
+the existing private data directory, using the existing quarantine schema.
+No new dependency, environment variable or node store migration is required.
+Partners carry signed result files through authorized staff; they receive no
+staff credentials or peer connection. Back up `partner-held.db` separately:
+the current backup selector does not include that waiting database.

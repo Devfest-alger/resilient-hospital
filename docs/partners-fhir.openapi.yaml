@@ -1,0 +1,136 @@
+openapi: 3.0.3
+info:
+  title: Sponsor partner relay and FHIR export
+  version: '1'
+  description: Staff session relay. Partners never receive these credentials. See partners-fhir.md.
+security:
+  - staffSession: []
+paths:
+  /api/partners/grants:
+    post:
+      summary: Grant one open request to a listed laboratory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [partner, request]
+              properties:
+                partner: {type: string}
+                request: {type: string}
+      responses:
+        '200': {description: Granted or already granted}
+        '401': {description: No staff session}
+        '403': {description: Role, origin or grant refused}
+  /api/partners/{partner}/work:
+    parameters:
+      - {$ref: '#/components/parameters/partner'}
+    get:
+      summary: Export work for the named partner and patient through staff
+      parameters:
+        - {name: kind, in: query, required: true, schema: {type: string, enum: [lab]}}
+        - {name: patient, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Data array containing request, kind, patient, priority and reason}
+        '401': {description: No staff session}
+        '403': {description: Refused and audited}
+  /api/partners/results:
+    post:
+      summary: Import exact COSE signed canonical CBOR bytes
+      requestBody:
+        required: true
+        content:
+          application/cbor:
+            schema: {type: string, format: binary, maxLength: 16384}
+      responses:
+        '200': {description: Held or identical replay}
+        '401': {description: No staff session}
+        '403': {description: Role, origin, size, signature, schema or grant refused}
+  /api/partners/held:
+    get:
+      summary: List held results for authorized staff
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 10000, default: 0}}
+      responses:
+        '200': {description: Data array of held records, with local identity and signed payload}
+        '400': {description: Invalid pagination}
+        '401': {description: No staff session}
+        '403': {description: Role refused}
+  /api/partners/{partner}/results/{id}/decision:
+    parameters:
+      - {$ref: '#/components/parameters/partner'}
+      - {$ref: '#/components/parameters/result'}
+    post:
+      summary: A person accepts for the request patient or refuses
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action]
+              properties:
+                action: {type: string, enum: [link, refuse]}
+                patient: {type: string, description: Required for link}
+                note: {type: string, maxLength: 1000}
+      responses:
+        '200': {description: Decision recorded, not automatically shared}
+        '400': {description: Invalid decision}
+        '401': {description: No staff session}
+        '403': {description: Role or origin refused}
+        '404': {description: Result not found}
+        '409': {description: Already decided, identity mismatch or no open request}
+  /api/partners/{partner}/results/{id}/share:
+    parameters:
+      - {$ref: '#/components/parameters/partner'}
+      - {$ref: '#/components/parameters/result'}
+    post:
+      summary: Explicitly share an accepted result into its linked shared file
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [patient]
+              properties:
+                patient: {type: string}
+      responses:
+        '200': {description: Hospital entry result, inspect answer before calling it agreed}
+        '401': {description: No staff session}
+        '403': {description: Role, origin, destination or current signer refused}
+        '404': {description: No linked shared file}
+        '409': {description: Result not accepted for this patient}
+        '500': {description: Internal failure, no internal details returned}
+  /api/shared/{patient}/fhir:
+    get:
+      summary: Export current readable agreed entries with Provenance
+      parameters:
+        - {name: patient, in: path, required: true, schema: {type: string}}
+        - {name: reason, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+      responses:
+        '200':
+          description: FHIR R4 collection Bundle, no-store
+          content:
+            application/fhir+json:
+              schema: {type: object}
+        '400': {description: Missing or overlong reason, audited refusal}
+        '401': {description: No staff session}
+        '403': {description: Role or hospital file access refused}
+        '404': {description: Patient or shared file not found}
+        '500': {description: Invalid stored clinical details or other internal failure}
+components:
+  securitySchemes:
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: session-A-gateway
+      description: Actual name is session-HOSPITAL-NODE, issued by POST /api/session. Same-origin mutations only.
+  parameters:
+    partner: {name: partner, in: path, required: true, schema: {type: string}}
+    result: {name: id, in: path, required: true, schema: {type: string}}
