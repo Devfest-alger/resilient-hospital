@@ -6,7 +6,7 @@ DevFest Algiers 2026, Challenge 01. A hospital system whose departments keep wor
 - **Video (3 to 5 minutes):** [in the submission folder](https://drive.google.com/drive/folders/1qRATGwh5IIy8UUUU0rdGEwMkEcZ0ceHA?usp=sharing)
 - **The brief we answer:** [hospital-specifications](https://github.com/Devfest-alger/hospital-specifications)
 - **Privacy and security audit:** [docs/security-audit.md](docs/security-audit.md)
-- **Live demo (invented data only):** [hospital A](https://a.hospital.158-220-96-3.sslip.io), [B](https://b.hospital.158-220-96-3.sslip.io), [C](https://c.hospital.158-220-96-3.sslip.io). The sign-in accounts are invented and kept on the demo server; ask the team.
+- **Live demo (invented data only):** [hospital A](https://a.hospital.158-220-96-3.sslip.io), [B](https://b.hospital.158-220-96-3.sslip.io), [C](https://c.hospital.158-220-96-3.sslip.io). To sign in and test, use the invented accounts in [hospital-demo-accounts.pdf, in the submission folder](https://drive.google.com/drive/folders/1qRATGwh5IIy8UUUU0rdGEwMkEcZ0ceHA?usp=sharing).
 
 Contents: [Problem](#the-problem) · [What it does](#what-it-does) · [Architecture](#architecture) · [Distributed system](#the-distributed-system) · [Install](#install-and-run) · [Fixtures](#synthetic-fixtures) · [Enrolment](#enrol-a-hospital-peer-enrolment) · [Operation](#normal-operation) · [Outage](#when-there-is-an-outage) · [Recovery](#recovery) · [Backups](#backups-and-restores) · [Troubleshooting](#basic-troubleshooting) · [Audit](#privacy-and-security-audit) · [Dependencies, credits, license](#dependencies)
 
