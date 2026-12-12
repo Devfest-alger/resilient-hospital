@@ -389,4 +389,66 @@ CREATE TABLE room_cleanings (
 ) STRICT;
 CREATE INDEX room_cleanings_room ON room_cleanings (department, label, at);
 `,
+	// 10: messages between hospitals (issue #8). The outbox is saved in the
+	// same transaction as the change that caused the message.
+	`
+CREATE TABLE outbox (
+	seq         INTEGER PRIMARY KEY AUTOINCREMENT, -- the order of writing
+	id          TEXT NOT NULL UNIQUE,
+	to_hospital TEXT NOT NULL,
+	kind        TEXT NOT NULL,
+	body        BLOB NOT NULL,
+	created_at  TEXT NOT NULL,
+	state       TEXT NOT NULL CHECK (state IN ('waiting', 'delivered', 'failed')),
+	attempts    INTEGER NOT NULL DEFAULT 0,
+	next_try    INTEGER NOT NULL DEFAULT 0, -- Unix milliseconds
+	last_error  TEXT NOT NULL DEFAULT '',
+	done_at     TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX outbox_next ON outbox (to_hospital, state, seq);
+
+-- What other hospitals sent. A message is stored once, whatever the repeats.
+CREATE TABLE inbox (
+	from_hospital TEXT NOT NULL, -- from its key, never from the message
+	id            TEXT NOT NULL,
+	kind          TEXT NOT NULL,
+	body          BLOB NOT NULL,
+	sent_at       TEXT NOT NULL,
+	received_at   TEXT NOT NULL,
+	PRIMARY KEY (from_hospital, id)
+) STRICT;
+CREATE TRIGGER inbox_keep_update BEFORE UPDATE ON inbox
+	BEGIN SELECT RAISE(ABORT, 'received messages are never changed'); END;
+CREATE TRIGGER inbox_keep_delete BEFORE DELETE ON inbox
+	BEGIN SELECT RAISE(ABORT, 'received messages are never deleted'); END;
+`,
+	// 11: which shared file is a patient's (issue #41). Only the link: the
+	// entries stay sealed in the agreement's own database.
+	`
+CREATE TABLE shared_files (
+	patient TEXT PRIMARY KEY,
+	file_id TEXT NOT NULL UNIQUE
+) STRICT;
+`,
+	// 12: shared entries waiting for the other hospitals (issue #42), sealed
+	// and signed when a person pressed share. Sent in order; a sent one keeps
+	// its answer, as history: nothing is deleted.
+	`
+CREATE TABLE shared_queue (
+	seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+	entry_id   TEXT NOT NULL UNIQUE,
+	file_id    TEXT NOT NULL,
+	sealed     BLOB NOT NULL,
+	queued_at  INTEGER NOT NULL,
+	tries      INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '',
+	sent_at    INTEGER,
+	position   INTEGER,
+	answer     TEXT,
+	reason     TEXT
+) STRICT;
+CREATE INDEX shared_queue_waiting ON shared_queue (seq) WHERE sent_at IS NULL;
+CREATE TRIGGER shared_queue_keep BEFORE DELETE ON shared_queue
+	BEGIN SELECT RAISE(ABORT, 'shared entries are never deleted'); END;
+`,
 }

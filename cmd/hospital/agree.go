@@ -14,6 +14,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/agree"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/peer"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/rules"
 )
 
 const agreeUsage = "usage: hospital agree status|list|test -config <file> [-text <invented text>]"
@@ -94,20 +95,27 @@ func askAgree(ctx context.Context, g *gatewayNetwork, hospital, what, text strin
 			return err
 		}
 		for _, e := range all {
-			fmt.Fprintf(out, "%d %s %d bytes\n", e.Position, e.Hash, e.Size)
+			fmt.Fprintf(out, "%d %s %d bytes %s\n", e.Position, e.Hash, e.Size, answerText(e.Decision))
 		}
 	case "test":
-		var position uint64
-		err := ask(http.MethodPost, "/peer/agreement/entries", []byte(text), &position)
+		var r agree.Result
+		err := ask(http.MethodPost, "/peer/agreement/entries", []byte(text), &r)
 		if status := (*peer.StatusError)(nil); errors.As(err, &status) {
 			return fmt.Errorf("not agreed: %w", err)
 		}
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "agreed, position %d\n", position)
+		fmt.Fprintf(out, "agreed, position %d: %s\n", r.Position, answerText(r.Decision))
 	default:
 		return errors.New(agreeUsage)
 	}
 	return nil
+}
+
+func answerText(d rules.Decision) string {
+	if d.Reason == "" {
+		return d.Answer
+	}
+	return d.Answer + " (" + d.Reason + ")"
 }
