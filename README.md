@@ -145,6 +145,8 @@ Partner laboratories: a hospital grants a listed partner one laboratory request.
 
 `make scenario name=hospital-outage` (or `go run ./cmd/scenario -all`) replays a demo failure through the running simulator and prints PASS, or FAIL naming the step that broke (see [docs/scenarios.md](docs/scenarios.md)).
 
+Key recovery (#19): a hospital's backup key is split in three (B, C and a sealed envelope). Any two rebuild it and one opens nothing: see [docs/key-recovery.md](docs/key-recovery.md).
+
 A courier bundle is a set of sealed entries signed by the sending hospital, which
 a device can carry without reading or changing it. On arrival it is checked and
 held for a person: see [docs/courier.md](docs/courier.md).
