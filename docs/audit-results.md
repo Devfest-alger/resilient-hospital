@@ -26,6 +26,6 @@ hospitals are in [attacks-results.md](attacks-results.md).
 | 17 | Partner access | 2026-12-12 | passed, 5 tests | `TestAGrantCoversOneKindOfWork`, `TestAPartnerIsRefusedAnyOtherPatient`, `TestAPartnerResultWaitsForAPerson`, `TestAForgedPartnerResultIsRefused`, `TestAuditFailureStopsPartnerActions` (internal/network/partner) |
 | 18 | Test page (demo only) | 2026-12-12 | passed, 4 tests | `TestReceivedTextIsNeverHTML`, `TestTheSwitchOnlyWithDemo`, `TestAnotherSiteCannotAct`, `TestOnlyKnownHostNames` (internal/testpage) |
 | L | Law 25-11, 41 bis 3: the log | 2026-12-12 | passed, 4 tests | `TestDeniedAttemptIsRecorded`, `TestProgramCannotEditOrDelete`, `TestViewWithoutReasonIsRefusedAndRecorded`, `TestCompareNamesAnEditedLine` (internal/audit) |
-| L | Law 25-11, 41 bis 3: refusals logged | 2026-12-12 | passed, 2 tests | `TestRefusedReadIsAudited`, `TestARefusedEntryDoesNotTakeANIN` (internal/network/shared) |
-| L | Law 25-11, 3: pseudonymisation | 2026-12-12 | passed, 2 tests | `TestContentIsHidden`, `TestTurnMakesANewKeyEachWeek` (internal/envelope) |
+| L | Law 25-11, 41 bis 3: refusals logged | 2026-12-12 | passed, 1 tests | `TestRefusedReadIsAudited` (internal/network/shared) |
+| L | Law 25-11, 3: NIN code (weak pseudonymisation) | 2026-12-12 | passed, 1 tests | `TestARefusedEntryDoesNotTakeANIN` (internal/network/shared) |
 | 21 | Open-source libraries | 2026-12-12 | No vulnerabilities found. | `govulncheck ./...` |

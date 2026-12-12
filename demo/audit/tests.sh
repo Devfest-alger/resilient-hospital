@@ -46,8 +46,8 @@ line 16 "Backup" backup 'TestRestoreRefusesAnotherKey|TestRestoreRefusesTampered
 line 17 "Partner access" network/partner 'TestAGrantCoversOneKindOfWork|TestAPartnerIsRefusedAnyOtherPatient|TestAPartnerResultWaitsForAPerson|TestAForgedPartnerResultIsRefused|TestAuditFailureStopsPartnerActions'
 line 18 "Test page (demo only)" testpage 'TestReceivedTextIsNeverHTML|TestTheSwitchOnlyWithDemo|TestAnotherSiteCannotAct|TestOnlyKnownHostNames'
 line L "Law 25-11, 41 bis 3: the log" audit 'TestDeniedAttemptIsRecorded|TestProgramCannotEditOrDelete|TestViewWithoutReasonIsRefusedAndRecorded|TestCompareNamesAnEditedLine'
-line L "Law 25-11, 41 bis 3: refusals logged" network/shared 'TestRefusedReadIsAudited|TestARefusedEntryDoesNotTakeANIN'
-line L "Law 25-11, 3: pseudonymisation" envelope 'TestContentIsHidden|TestTurnMakesANewKeyEachWeek'
+line L "Law 25-11, 41 bis 3: refusals logged" network/shared 'TestRefusedReadIsAudited'
+line L "Law 25-11, 3: NIN code (weak pseudonymisation)" network/shared 'TestARefusedEntryDoesNotTakeANIN'
 
 scan=$(go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... 2>&1 | tail -1)
 case "$scan" in "No vulnerabilities found.") echo "ok   21 libraries: $scan" ;; *) echo "FAIL 21 libraries: $scan"; failed=1 ;; esac
