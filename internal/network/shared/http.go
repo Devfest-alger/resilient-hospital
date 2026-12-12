@@ -107,6 +107,10 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 	}
 	all, err := s.Files.Read(r.Context(), file)
 	if err != nil {
+		if errors.Is(err, ErrNoAccess) {
+			p, _ := staff.Signed(r.Context())
+			s.denied(r.Context(), p, "file.read", "no access to "+file)
+		}
 		s.fail(w, err)
 		return
 	}
@@ -319,6 +323,18 @@ func (s *Server) record(ctx context.Context, p staff.Person, action, what string
 	}
 	if _, err := s.Audit.Append(ctx, audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Action: action,
 		Decision: audit.Allowed, Reason: what}); err != nil {
+		s.Logger.Error("cannot record", "action", action, "err", err)
+	}
+}
+
+// denied writes a refused request to the audit: who asked, for what.
+func (s *Server) denied(ctx context.Context, p staff.Person, action, what string) {
+	var roles []string
+	for _, r := range p.Roles {
+		roles = append(roles, r.Role)
+	}
+	if _, err := s.Audit.Append(ctx, audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Action: action,
+		Decision: audit.Denied, Reason: what}); err != nil {
 		s.Logger.Error("cannot record", "action", action, "err", err)
 	}
 }
