@@ -10,13 +10,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/audit"
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
@@ -178,10 +182,78 @@ func (s *Service) fail(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusForbidden, "no_access", "Your role does not allow this here.")
 	case errors.Is(err, ErrInvalid):
 		refuse(w, http.StatusBadRequest, "invalid", err.Error())
+	case errors.Is(err, errNotRecorded):
+		refuse(w, http.StatusServiceUnavailable, "not_recorded", "This read could not be written to the audit, so nothing is shown.")
 	default:
 		s.logger.Error("hospital", "err", err)
 		refuse(w, http.StatusInternalServerError, "error", "Something went wrong.")
 	}
+}
+
+// ReasonHeader carries the reason a person gives for reading a patient's
+// data. Without it, the reason is their care role (law 25-11, art. 41 bis 3).
+const ReasonHeader = "X-Access-Reason"
+
+// errNotRecorded: the read could not be written to the audit, so it is
+// refused (deny by default).
+var errNotRecorded = errors.New("the read could not be recorded")
+
+// TypedReason is the reason a person typed, in ReasonHeader, or "". At most
+// 200 characters (not bytes: Arabic counts as French). Control and format
+// characters, line and paragraph separators are refused: a typed reason
+// cannot break an audit line, nor reorder the text on screen with
+// bidirectional overrides. A reason must not hold patient data: the
+// administrator reads it.
+//
+// The header is percent-encoded UTF-8, as encodeURIComponent makes it:
+// browsers allow only Latin-1 in a header, so an Arabic reason cannot be sent
+// as it is. Plain ASCII without "%" needs no encoding.
+func TypedReason(r *http.Request) (string, error) {
+	typed, err := url.PathUnescape(r.Header.Get(ReasonHeader))
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: percent-encoded UTF-8 (encodeURIComponent)", ErrInvalid, ReasonHeader)
+	}
+	typed = strings.TrimSpace(typed)
+	if utf8.RuneCountInString(typed) > 200 || !utf8.ValidString(typed) || strings.ContainsFunc(typed, func(c rune) bool {
+		return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+	}) {
+		return "", fmt.Errorf("%w: %s: at most 200 characters, one line, no formatting characters", ErrInvalid, ReasonHeader)
+	}
+	return typed, nil
+}
+
+// Reason is why a person reads a patient's data: what they typed (see
+// TypedReason), or else their care role.
+func Reason(r *http.Request, p staff.Person) (string, error) {
+	typed, err := TypedReason(r)
+	if err != nil || typed != "" {
+		return typed, err
+	}
+	var roles []string
+	for _, role := range p.Roles {
+		roles = append(roles, role.Role+" in "+role.Department)
+	}
+	return "care: " + strings.Join(roles, ", "), nil
+}
+
+// viewed writes one audit line for a read of a patient's data, before the
+// data is sent. An error means: send nothing.
+func (s *Service) viewed(r *http.Request, patient, what string) error {
+	p, _ := staff.Signed(r.Context())
+	reason, err := Reason(r, p)
+	if err != nil {
+		return err
+	}
+	var roles []string
+	for _, role := range p.Roles {
+		roles = append(roles, role.Role)
+	}
+	if _, err := s.audit.Append(r.Context(), audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Patient: patient,
+		Action: "view", Decision: audit.Allowed, Reason: what + " (" + reason + ")"}); err != nil {
+		s.logger.Error("cannot record a read", "err", err)
+		return errNotRecorded
+	}
+	return nil
 }
 
 // deny refuses, and records the refusal as Require does.

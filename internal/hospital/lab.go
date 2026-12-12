@@ -305,6 +305,9 @@ func (s *Service) labRoutes(mux *http.ServeMux) {
 			return
 		}
 		v, err := s.Result(r.Context(), req.ID, p.WorksIn("laboratory"))
+		if err == nil {
+			err = s.viewed(r, req.Patient, "lab result "+req.ID)
+		}
 		if err != nil {
 			s.fail(w, err)
 			return

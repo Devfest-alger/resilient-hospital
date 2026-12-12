@@ -55,9 +55,12 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	for _, x := range p.Roles {
 		roles = append(roles, x.Role)
 	}
-	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
-	if len(reason) > 200 {
-		reason = ""
+	// The same header as every read: never in the address, which lands in
+	// logs and browser history.
+	reason, err := hospital.TypedReason(r)
+	if err != nil {
+		s.fail(w, err)
+		return
 	}
 	// Without a reason, the audit records the refusal and says no.
 	if _, err := s.Audit.Append(ctx, audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Patient: patient,
@@ -112,6 +115,24 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 			s.denied(r.Context(), p, "file.read", "no access to "+file)
 		}
 		s.fail(w, err)
+		return
+	}
+	p, _ := staff.Signed(r.Context())
+	reason, err := hospital.Reason(r, p)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var roles []string
+	for _, role := range p.Roles {
+		roles = append(roles, role.Role)
+	}
+	// Law 25-11, art. 41 bis 3: the read is in the audit before anything is
+	// sent, or nothing is.
+	if _, err := s.Audit.Append(r.Context(), audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Patient: r.PathValue("patient"),
+		Action: "view", Decision: audit.Allowed, Reason: "shared file " + file + " (" + reason + ")"}); err != nil {
+		s.Logger.Error("cannot record a read", "err", err)
+		s.send(w, http.StatusServiceUnavailable, nil, &failure{"not_recorded", "This read could not be written to the audit, so nothing is shown."})
 		return
 	}
 	disputed := slices.ContainsFunc(all, func(e Entry) bool { return e.State == "disputed" })
@@ -373,7 +394,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		s.send(w, http.StatusForbidden, nil, &failure{"no_access", "This hospital has no access to the file."})
 	case errors.Is(err, errNotReleased):
 		s.send(w, http.StatusConflict, nil, &failure{"not_released", err.Error()})
-	case errors.Is(err, ErrInvalid):
+	case errors.Is(err, ErrInvalid), errors.Is(err, hospital.ErrInvalid):
 		s.send(w, http.StatusBadRequest, nil, &failure{"invalid", err.Error()})
 	default:
 		s.Logger.Error("shared file", "err", err)

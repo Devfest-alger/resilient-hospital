@@ -433,6 +433,9 @@ func (s *Service) imagingRoutes(mux *http.ServeMux) {
 	}))
 	mux.Handle("GET /api/requests/{id}/report", reader(func(w http.ResponseWriter, r *http.Request, p staff.Person, req Request) {
 		v, err := s.ReportView(r.Context(), req.ID, p.WorksIn("radiology"))
+		if err == nil {
+			err = s.viewed(r, req.Patient, "imaging report "+req.ID)
+		}
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -441,6 +444,9 @@ func (s *Service) imagingRoutes(mux *http.ServeMux) {
 	}))
 	mux.Handle("GET /api/requests/{id}/report/image", reader(func(w http.ResponseWriter, r *http.Request, p staff.Person, req Request) {
 		typ, raw, err := s.Image(r.Context(), req.ID, p.WorksIn("radiology"))
+		if err == nil {
+			err = s.viewed(r, req.Patient, "image "+req.ID)
+		}
 		if err != nil {
 			s.fail(w, err)
 			return

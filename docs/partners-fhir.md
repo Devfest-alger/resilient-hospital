@@ -58,8 +58,8 @@ curl --cacert screens-ca.crt -b cookies.txt -H 'Content-Type: application/json' 
   "$BASE/api/partners/L1/results/result-1/decision"
 curl --cacert screens-ca.crt -b cookies.txt -H 'Content-Type: application/json' \
   -d '{"patient":"PATIENT"}' "$BASE/api/partners/L1/results/result-1/share"
-curl --cacert screens-ca.crt -b cookies.txt \
-  "$BASE/api/shared/PATIENT/fhir?reason=synthetic+transfer" -o bundle.json
+curl --cacert screens-ca.crt -b cookies.txt -H 'X-Access-Reason: synthetic transfer' \
+  "$BASE/api/shared/PATIENT/fhir" -o bundle.json
 ```
 
 Replace the literal IDs inside JSON and URLs. Before sharing a partner result,
@@ -68,7 +68,9 @@ file screen/API to share a summary). A supplied arbitrary file ID is never
 accepted. A local patient without a NIN needs an existing `shared_files` link.
 Staff role checks and the node's cross-origin protection wrap all relay routes.
 A nurse and administrator cannot use this relay. Refusals name no medical
-content in the response; the audit records the reason and relevant patient.
+content in the response; the audit records the reason and relevant patient. The reason goes in the
+`X-Access-Reason` header, never in the address (it would land in logs and
+browser history).
 The pending list defaults to 50, allows at most 100, and limits offset to 10000.
 
 `partner-held.db` lives in the gateway's existing private data directory. It
