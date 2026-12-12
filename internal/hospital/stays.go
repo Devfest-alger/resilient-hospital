@@ -11,11 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oklog/ulid/v2"
-
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/feed"
 	"github.com/Devfest-alger/resilient-hospital/internal/staff"
+	"github.com/oklog/ulid/v2"
 )
 
 // Stay and bed event types, from the shared contracts.

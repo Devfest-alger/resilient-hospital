@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Devfest-alger/resilient-hospital/internal/audit"
-	"github.com/Devfest-alger/resilient-hospital/internal/hospital"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 
+	"github.com/Devfest-alger/resilient-hospital/internal/audit"
+	"github.com/Devfest-alger/resilient-hospital/internal/hospital"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/shared"
 	"github.com/Devfest-alger/resilient-hospital/internal/quarantine"
 	"github.com/Devfest-alger/resilient-hospital/internal/staff"
@@ -39,19 +39,27 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	}
 }
 
+// errNotRecorded: a read could not be written to the audit, so nothing is
+// sent, as on every other read (503).
+var errNotRecorded = errors.New("the read could not be recorded")
+
 func (s *Server) reply(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		code, message := http.StatusInternalServerError, "Something went wrong."
 		switch {
+		case errors.Is(err, errNotRecorded):
+			code, message = http.StatusServiceUnavailable, "This read could not be written to the audit, so nothing is shown."
+		case errors.Is(err, hospital.ErrInvalid):
+			code, message = http.StatusBadRequest, "Invalid reason: "+hospital.ReasonHeader+", percent-encoded, at most 200 characters, one line."
 		case errors.Is(err, ErrRefused):
 			code, message = http.StatusForbidden, "Refused."
 		case errors.Is(err, ErrNotAccepted), errors.Is(err, quarantine.ErrMismatch), errors.Is(err, quarantine.ErrNoOpenOrder), errors.Is(err, quarantine.ErrAlreadyDecided):
 			code, message = http.StatusConflict, "Not accepted for this patient."
 		case errors.Is(err, shared.ErrNoFile), errors.Is(err, quarantine.ErrNotFound):
 			code, message = http.StatusNotFound, "Not found."
-		case errors.Is(err, quarantine.ErrInvalid), errors.Is(err, hospital.ErrInvalid):
+		case errors.Is(err, quarantine.ErrInvalid):
 			code, message = http.StatusBadRequest, "Invalid decision."
 		default:
 			logger := s.Logger
@@ -134,7 +142,7 @@ func (s *Server) held(w http.ResponseWriter, r *http.Request) {
 		if reason, err = hospital.Reason(r, by); err == nil {
 			if s.Partners.record(r.Context(), by.ID, roles(by), "", "view", audit.Allowed,
 				fmt.Sprintf("partner results held, page from %d (%s)", offset, reason)) != nil {
-				err = ErrRefused
+				err = errNotRecorded
 			}
 		}
 	}

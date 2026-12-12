@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
-	"github.com/Devfest-alger/resilient-hospital/internal/node"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -13,8 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Devfest-alger/resilient-hospital/internal/hospital"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/rules"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/shared"
+	"github.com/Devfest-alger/resilient-hospital/internal/node"
 	"github.com/Devfest-alger/resilient-hospital/internal/staff"
 )
 
@@ -108,6 +109,18 @@ func TestStaffRelayWorkflow(t *testing.T) {
 	if err != nil || !strings.HasPrefix(reason, "partner results held, page from 0 (care: ") {
 		t.Fatalf("held read not in the audit: %q %v", reason, err)
 	}
+	// A bad reason says so; no audit means 503, as on every read.
+	badReq, _ := http.NewRequest("GET", srv.URL+"/api/partners/held", nil)
+	badReq.Header.Set(hospital.ReasonHeader, "100% sure")
+	if res, err := client.Do(badReq); err != nil || res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad reason: %v %v", res, err)
+	} else {
+		out, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if !strings.Contains(string(out), "Invalid reason") {
+			t.Errorf("bad reason message: %s", out)
+		}
+	}
 	if code, _ := call(client, "GET", "/api/partners/held?limit=101", nil, ""); code != http.StatusBadRequest {
 		t.Fatalf("unbounded page: %d", code)
 	}
@@ -124,5 +137,9 @@ func TestStaffRelayWorkflow(t *testing.T) {
 	}
 	if code, _ := call(client, "POST", "/api/partners/L1/results/relay-1/share", share, ""); code != http.StatusOK {
 		t.Fatalf("share: %d", code)
+	}
+	w.n.Audit.Close()
+	if code, _ := call(client, "GET", "/api/partners/held", nil, ""); code != http.StatusServiceUnavailable {
+		t.Fatalf("held with no audit: %d", code)
 	}
 }

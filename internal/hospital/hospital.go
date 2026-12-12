@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -203,8 +204,16 @@ var errNotRecorded = errors.New("the read could not be recorded")
 // cannot break an audit line, nor reorder the text on screen with
 // bidirectional overrides. A reason must not hold patient data: the
 // administrator reads it.
+//
+// The header is percent-encoded UTF-8, as encodeURIComponent makes it:
+// browsers allow only Latin-1 in a header, so an Arabic reason cannot be sent
+// as it is. Plain ASCII without "%" needs no encoding.
 func TypedReason(r *http.Request) (string, error) {
-	typed := strings.TrimSpace(r.Header.Get(ReasonHeader))
+	typed, err := url.PathUnescape(r.Header.Get(ReasonHeader))
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: percent-encoded UTF-8 (encodeURIComponent)", ErrInvalid, ReasonHeader)
+	}
+	typed = strings.TrimSpace(typed)
 	if utf8.RuneCountInString(typed) > 200 || !utf8.ValidString(typed) || strings.ContainsFunc(typed, func(c rune) bool {
 		return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 	}) {

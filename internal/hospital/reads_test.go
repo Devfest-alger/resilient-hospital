@@ -79,15 +79,39 @@ func TestAReadWritesOneLineWithItsReason(t *testing.T) {
 			t.Errorf("reason %+q: %d %s", bad, w.Code, out)
 		}
 	}
-	// 200 characters, not bytes: an Arabic reason gets as many as a French one.
-	arabic := strings.Repeat("ب", 200)
+	// What a browser sends: encodeURIComponent(reason), since a header holds
+	// Latin-1 only. These are its outputs, from Node:
+	// encodeURIComponent("سبب: مراجعة 100% invented").
 	r = httptest.NewRequest("GET", "/api/patients/"+id, nil)
 	r.AddCookie(clerk.cookie)
-	r.Header.Set(ReasonHeader, arabic)
+	r.Header.Set(ReasonHeader, "%D8%B3%D8%A8%D8%A8%3A%20%D9%85%D8%B1%D8%A7%D8%AC%D8%B9%D8%A9%20100%25%20invented")
 	w = httptest.NewRecorder()
 	clerk.h.ServeHTTP(w, r)
-	if w.Code != 200 {
-		t.Errorf("200 Arabic characters: %d", w.Code)
+	if got := views(t, n); w.Code != 200 || got[len(got)-1][1] != "identity (سبب: مراجعة 100% invented)" {
+		t.Fatalf("encoded Arabic reason: %d %v", w.Code, got[len(got)-1])
+	}
+	// 200 characters, not bytes, counted after decoding: an Arabic reason
+	// gets as many as a French one. 201 is refused.
+	for n, want := range map[int]int{200: 200, 201: http.StatusBadRequest} {
+		r = httptest.NewRequest("GET", "/api/patients/"+id, nil)
+		r.AddCookie(clerk.cookie)
+		r.Header.Set(ReasonHeader, strings.Repeat("%D8%A8", n)) // ب
+		w = httptest.NewRecorder()
+		clerk.h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%d encoded Arabic characters: %d", n, w.Code)
+		}
+	}
+	// Bad encoding, or a refused character hidden in it, is refused.
+	for _, bad := range []string{"100% sure", "a%E2%80%AEtxet", "line%0Aline"} {
+		r = httptest.NewRequest("GET", "/api/patients/"+id, nil)
+		r.AddCookie(clerk.cookie)
+		r.Header.Set(ReasonHeader, bad)
+		w = httptest.NewRecorder()
+		clerk.h.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("reason %q: %d", bad, w.Code)
+		}
 	}
 	// A search is a read too: one line, without a patient.
 	n0 := len(views(t, n))
