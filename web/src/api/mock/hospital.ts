@@ -3,6 +3,7 @@ import { READINESS, STEPS } from '../types'
 import * as read from './read'
 import { Invalid, type Here } from './read'
 import { LIFE, ago, seed, source, ulid } from './seed'
+import { sharedReply } from './shared'
 import type { PatientRow, RequestRow, StayRow } from './tables'
 
 // The hospital routes for VITE_MOCK=all. Every route reads and writes the
@@ -507,6 +508,9 @@ const routes: [string, RegExp, Handler][] = [
 
 export function hospitalReply(method: string, url: string, body: unknown, who: Signed): Reply<unknown> {
   const [path, search = ''] = url.split('?')
+  // The shared file lives on the gateway, not in node.db (#43).
+  const shared = sharedReply(db, method, path, (body ?? {}) as Body, who.id)
+  if (shared) return shared
   for (const [verb, pattern, handle] of routes) {
     const match = verb === method ? pattern.exec(path) : null
     if (match) {
