@@ -180,6 +180,7 @@ flowchart TB
   checkpoint can still be cut, and only the gateway's audit is covered, not the
   departments' (`docs/audit-checkpoints.md`).
 - **Partners (#51):** a partner gets one request of its kind of work, never votes, and is never a receiver: the rules refuse any entry locked for a non-hospital (`not_hospital`). Its signed result waits in `partner-held.db` until a person accepts it. FHIR R4 export is a `collection` Bundle with one Provenance per resource, checked in tests; the public validator has not been run. `partner-held.db` is not in the encrypted backup yet.
+- **Simulation controller (#120):** `cmd/simulator`, demo only (`demo: true` required), a loopback HTTP API plus server-sent events. It acts only on names read from the demo compose files, through podman argument arrays, and logs every action with its UTC time to `demo/simulator/generated/actions.jsonl` for the report (#123). Not yet run against live Podman: delay needs `iproute2` in the perimeter image.
 - **Courier bundle (#111):** a bundle of sealed entries signed by the sending
   hospital, to carry on a device that cannot read or change it. On arrival, in
   this order: size, signature by a hospital in the signed list, expiry, replay,
