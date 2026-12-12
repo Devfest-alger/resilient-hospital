@@ -2,8 +2,8 @@
 
 **Event:** DevFest Algiers 2026, Challenge 01
 **Date:** 2026-12-11
-**Status:** Draft, for team review. Nothing here is `Confirmed`.
-**Updated:** 2026-12-11, to say what is built (#103, #21, #116).
+**Status:** As built at submission.
+**Updated:** 2026-12-12, to say what is built.
 
 This page says what we build and why. Detailed acceptance criteria stay in
 [hospital-specifications](https://github.com/Devfest-alger/hospital-specifications),
@@ -29,7 +29,7 @@ was merged on 2026-12-11. Where the two still differ, section 12 says where.
   role. Modules: `internal/feed`, `internal/hospital`, `internal/access`,
   `internal/network`, `internal/envelope`, `web/`.
 - **Language & Layout:** screens in French (left to right) and Arabic (right to
-  left). Numbers and units stay left to right. Fonts not chosen yet. The
+  left). Numbers and units stay left to right. Fonts: Schibsted Grotesk and Vazirmatn (Arabic). The
   submitted document is in Arabic or English.
 - **Platform:** department PCs in a browser, scan screen also on a phone. Demo
   in Podman. A real installation is one program file and
@@ -162,7 +162,8 @@ flowchart TB
   three hospitals have stored it. It runs on the same peer port (#39,
   `docs/agreement.md`). A hospital that lost its disk does not vote until it has
   caught up, so it cannot erase an agreed entry. The first start needs all three
-  hospitals reachable once. What an entry may contain is checked in #40, not yet.
+  hospitals reachable once. Each hospital then applies the same acceptance rules to every entry (#40,
+  `docs/agreement.md`).
 - **Locking (#11, #23):** each entry has its own key. The content is compressed,
   filled with zeros to 4, 16 or 64 KB so its size tells little, and locked. The
   entry's key is locked with HPKE for each receiving hospital, and the header is
@@ -190,8 +191,9 @@ flowchart TB
   this order: size, signature by a hospital in the signed list, expiry, replay,
   each entry, then the waiting area, where a person must still accept it. The
   sender hears one generic "rejected"; the reason goes to the local audit only.
-  Seen bundle IDs are kept in the database since #112 (`docs/courier.md`). Transport and device enrolment are #112
-  and #114.
+  Seen bundle IDs are kept in the database since #112 (`docs/courier.md`). Messages waiting for a hospital are kept and
+  confirmed by the courier outbox (#112). Carrying a bundle on an enrolled
+  device is #114, not built.
 - **When even the local network is down: opportunistic networking**
   Nebula connects hospital gateways, but it cannot help when a department
   loses its local connection or when two hospitals have no reachable internet
@@ -461,15 +463,15 @@ rather than after it. They carry the largest share of the score. Test the paper
 scan (#44) on the first day.
 
 **Closed is not always running.** These are tested libraries that the running
-program does not call yet: permission checks (#13), emergency access (#17),
-holding incoming records (#14), key rotation (#20), padding and random file
-numbers (#23). They wait for the acceptance rules (#40) and the shared file
-(#41). The queue (#8) and the request limit (#21) already run in the gateway.
+program does not call yet: permission rules per patient (#13), emergency access
+(#17) and weekly key rotation (#20).
 
 ## 11. Limits we say out loud
 
 - A cheating leader can delay entries, not forge them.
 - Access is per patient file and cannot yet be taken back.
+- At hospital A, shared files and transfers are on the gateway, which runs no
+  department, so no doctor of A can sign in there. B and C do them.
 - Peers see that a file exists and which hospitals write to it.
 - Local disks rely on the operating system's encryption.
 - A cut-off department keeps accounts disabled elsewhere until it reconnects.
@@ -489,9 +491,10 @@ numbers (#23). They wait for the acceptance rules (#40) and the shared file
   all three fixes it, and nothing is lost because nothing was agreed yet. Known,
   not fixed.
 - A hospital removed from the list is cut off, but still counts as one of the
-  three voters. A fourth hospital cannot vote yet.
-- Until #40, any of the three can add any bytes, up to 128 KB, to the agreed
-  list.
+  three voters. A fourth hospital can be admitted (#171) but cannot vote yet.
+- Any of the three can still add bytes, up to 128 KB, to the agreed list. Every
+  hospital rejects an entry that breaks the acceptance rules (#40), but keeps
+  it in the list.
 - The limits on requests and connections are counted in memory and start again
   when the gateway restarts. A hacked voter can still send Raft messages, such
   as vote requests, on the connections it is allowed: Raft's own rules decide
@@ -537,15 +540,15 @@ accepts the entry.
 | # | Question | Specs say | Issues say | Proposal | Blocks |
 |---|---|---|---|---|---|
 | 3 | Emergency access | M3-11: approved by a doctor first, opens the file | #17: summary only, reviewed within 24 h, Must | #17: discloses less and works at night. Built as #17 says (`internal/access/emergency.go`), not called by the program yet | #17 |
-| 4 | Surviving a destroyed hospital | M3-12: one backup hospital holds the keys | #19: key split, any 2 of 3 | Backup hospital for the event, split later. #19 is postponed: it needs a library for splitting a key, and the team's yes | #19 |
 
 ### Answered by what we built
 
 | # | Question | Answer | Where |
 |---|---|---|---|
 | 2 | How a record is locked | HPKE locks each entry's key for each receiver. XChaCha20-Poly1305 locks the content. Both come from the Go libraries, not our own code | #11, `internal/envelope` |
+| 4 | Surviving a destroyed hospital | The backup key is split 2 of 3 among B, C and a printed envelope, replacing the single backup hospital of M3-12 | #19, `internal/recovery` |
 | 5 | Permission rules | Cedar, as the issue said, with the rules in `internal/access/rules.cedar` and a schema checked by the tests. Any Cedar error means denied. The proposal was plain Go rules: issue #13 chose Cedar instead | #13, `internal/access` |
-| 6 | Exchange model | In part. One replicated log (#39) carries entries that are each locked per receiver (#11). The queue (#8) is built: it carries messages between hospitals until they arrive. What goes into the log is still to build (#40, #41), and so is a key per patient file | #39, #11, #41 |
+| 6 | Exchange model | In part. One replicated log (#39) carries entries that are each locked per receiver (#11). The queue (#8) is built: it carries messages between hospitals until they arrive. The acceptance rules (#40) and the shared file (#41) put entries into the log. Keys are per entry, not per patient file | #39, #11, #41 |
 
 ### Not yet checked
 
@@ -553,11 +556,9 @@ accepts the entry.
    address range without cutting hospitals off (#3). Section 5 says how
    callers are identified instead.
 8. Answered: the sponsoring hospital's authority signs a partner (#4).
-9. Does the QR code scan from real paper? **Test on the first day.**
+9. The QR scan from folded paper (section 9) has no measured result recorded in
+   this repository (#44).
 
-### For the team and organizers
+### Still open
 
-10. Who takes which track: Network, Hospital, Experience?
-11. Exact start and submission times.
-12. The product's name.
-13. Which midwife, emergency doctor or ambulance worker can we talk to?
+10. No midwife, emergency doctor or ambulance worker has reviewed our screens.
