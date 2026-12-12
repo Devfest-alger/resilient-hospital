@@ -193,6 +193,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// The gateway's own audit: it records what crosses to other
 			// hospitals. Departments keep theirs (#52, docs/audit-checkpoints.md).
 			auditRoutes(cfg.Hospital, peers, agreement, n.Audit)
+			directoryRoutes(cfg.Hospital, peers, agreement, n.Audit, logger)
+			if book, err := openInvitations(cfg.Data, cfg.Hospital, peers); err != nil {
+				logger.Error("no invitations", "error", err)
+			} else {
+				defer book.Close()
+				inviteRoutes(cfg.Hospital, peers, book, n.Audit, logger)
+			}
 			wg.Go(func() {
 				if err := agreement.Run(ctx); err != nil {
 					logger.Error("agreement stopped", "error", err)

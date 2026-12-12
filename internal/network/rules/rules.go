@@ -2,6 +2,11 @@
 // with a reason. Every hospital runs Decide on the same entries in the same
 // order, so every hospital reaches the same answers.
 //
+// An entry is either a sealed record (package envelope) or a new signed list
+// of hospitals (ListPrefix, then the list file, #179). A list is accepted only
+// if it correctly follows the last agreed list: signed by the majority that
+// list's rule asks for, and newer.
+//
 // Decide reads no clock and no random number. What it knows of the past is in
 // its own tables, which only Decide writes, inside the transaction that stores
 // the entry. Its one outside input is the signed list of hospitals, for their
@@ -10,6 +15,7 @@
 package rules
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -17,7 +23,12 @@ import (
 	"slices"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
 )
+
+// ListPrefix starts an entry that carries a signed list of hospitals: no
+// sealed record starts with it.
+const ListPrefix = "resilient-hospital/list/v1\n"
 
 // Answers.
 const (
@@ -72,12 +83,24 @@ CREATE TABLE IF NOT EXISTS rule_entries (
 	answer   TEXT NOT NULL,
 	reason   TEXT NOT NULL
 ) STRICT;
-CREATE INDEX IF NOT EXISTS rule_entries_file ON rule_entries (file_id, type, state);`
+CREATE INDEX IF NOT EXISTS rule_entries_file ON rule_entries (file_id, type, state);
+-- The agreed lists of hospitals, by version (#179).
+CREATE TABLE IF NOT EXISTS rule_lists (
+	version INTEGER PRIMARY KEY,
+	file    BLOB NOT NULL
+) STRICT;
+-- The list this hospital trusted when the first list entry was decided: what
+-- the first agreed list must follow. Kept by Reset, so deciding again from the
+-- first entry gives the same answers.
+CREATE TABLE IF NOT EXISTS rule_list_base (
+	one  INTEGER PRIMARY KEY CHECK (one = 1),
+	file BLOB NOT NULL
+) STRICT;`
 
 // Reset forgets every decision, before the entries are decided again from the
 // first one.
 func Reset(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM rule_files; DELETE FROM rule_access; DELETE FROM rule_entries;`)
+	_, err := tx.ExecContext(ctx, `DELETE FROM rule_files; DELETE FROM rule_access; DELETE FROM rule_entries; DELETE FROM rule_lists;`)
 	return err
 }
 
@@ -87,6 +110,9 @@ func Reset(ctx context.Context, tx *sql.Tx) error {
 // hash identifies the exact bytes. The same bytes twice are kept once by the
 // caller; Decide still gives the same answer again.
 func Decide(ctx context.Context, tx *sql.Tx, raw []byte, hash []byte, dir envelope.Directory) (Decision, error) {
+	if file, ok := bytes.CutPrefix(raw, []byte(ListPrefix)); ok {
+		return decideList(ctx, tx, file, dir)
+	}
 	e, err := envelope.Verify(raw, dir)
 	switch {
 	case errors.Is(err, envelope.ErrTooLarge):
@@ -285,4 +311,55 @@ func (d *decider) grant(receivers []string) error {
 		}
 	}
 	return nil
+}
+
+// decideList accepts a signed list that follows the last agreed one.
+func decideList(ctx context.Context, tx *sql.Tx, file []byte, dir envelope.Directory) (Decision, error) {
+	last, err := AgreedList(ctx, tx)
+	if err != nil {
+		return Decision{}, err
+	}
+	if last == nil {
+		// The first list entry: it follows the list this hospital trusts,
+		// remembered once, for good.
+		held, ok := dir.(interface{ File() []byte })
+		if !ok {
+			return Decision{}, errors.New("rules: no list of hospitals to follow")
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO rule_list_base (one, file) VALUES (1, ?)`, held.File()); err != nil {
+			return Decision{}, err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT file FROM rule_list_base`).Scan(&last); err != nil {
+			return Decision{}, err
+		}
+	}
+	current, err := directory.Load(last)
+	if err != nil {
+		return Decision{}, fmt.Errorf("rules: the last agreed list: %w", err)
+	}
+	next, err := current.Update(file)
+	switch {
+	case errors.Is(err, directory.ErrSignatures):
+		return rejected(BadSignature), nil
+	case errors.Is(err, directory.ErrVersion), err == nil && next == current:
+		return rejected(Outdated), nil
+	case err != nil:
+		return rejected(Malformed), nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO rule_lists (version, file) VALUES (?, ?)`, next.Version(), next.File()); err != nil {
+		return Decision{}, err
+	}
+	return Decision{Answer: Accepted}, nil
+}
+
+// AgreedList is the last agreed list of hospitals, or nil before any.
+func AgreedList(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) ([]byte, error) {
+	var file []byte
+	err := q.QueryRowContext(ctx, `SELECT file FROM rule_lists ORDER BY version DESC LIMIT 1`).Scan(&file)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return file, err
 }

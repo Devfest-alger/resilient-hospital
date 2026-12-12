@@ -12,6 +12,7 @@ import { LockScreen } from '../screens/sign-in/LockScreen'
 import { shortName } from '../session/person'
 import { useSession } from '../session/SessionProvider'
 import { BannerActionContext, type BannerAction } from './bannerAction'
+import { Nav } from './Nav'
 import styles from './Shell.module.css'
 
 // "Salima Haddad", nurse in maternity → "S. Haddad, sage-femme"
@@ -43,6 +44,7 @@ export function Shell() {
           person={personLabel(person, t)}
         />
         <ConnectionBanner state={banner.state} onAcknowledge={banner.acknowledge} action={action ?? undefined} />
+        <Nav />
         <main className={styles.main}>
           <Outlet />
         </main>

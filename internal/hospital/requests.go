@@ -5,17 +5,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
-	"github.com/oklog/ulid/v2"
-
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/feed"
 	"github.com/Devfest-alger/resilient-hospital/internal/staff"
+	"github.com/oklog/ulid/v2"
 )
 
 // Request states, from the shared contracts.
@@ -723,6 +723,9 @@ func (s *Service) requestRoutes(mux *http.ServeMux) {
 			return
 		}
 		list, err := s.Box(r.Context(), dept, r.URL.Query().Get("box"))
+		if err == nil {
+			err = s.viewed(r, "", fmt.Sprintf("requests of %s, %d listed", dept, len(list)))
+		}
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -738,6 +741,10 @@ func (s *Service) requestRoutes(mux *http.ServeMux) {
 		}
 		if !p.WorksIn(got.From) && !p.WorksIn(got.To) {
 			s.deny(w, r, p, staff.ReadIdentity)
+			return
+		}
+		if err := s.viewed(r, got.Patient, "request "+got.ID); err != nil {
+			s.fail(w, err)
 			return
 		}
 		answer(w, got)

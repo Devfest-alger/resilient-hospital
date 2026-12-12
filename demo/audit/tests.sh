@@ -33,6 +33,9 @@ line 5 "Gateway keys: files" envelope 'TestKeyringFile|TestADestroyedKeyCannotOp
 line 5 "Gateway keys: sealed copy" recovery 'TestAnyTwoPartsRebuildTheKey|TestOnePartOpensNothing|TestWrongPartsAreRefused|TestSealedPartsOpenOnlyForTheirHolder'
 line 6 "Between hospitals: peer port" network/peer 'TestAKeyOutsideTheListIsRefusedAndLogged|TestACallerAnnouncingAnotherNameIsRefused|TestAnImpostorServerIsRefused|TestRemovingAHospitalFromTheListCutsItOff|TestOldTLSAndPlainHTTPAreRefused|TestRequestsAboveTheHourlyLimitAreRefusedAndLogged|TestOneHospitalCannotHoldHundredsOfConnections'
 line 7 "Signed list of hospitals" network/directory 'TestOneSignatureIsRefused|TestOlderVersionIsRefused|TestChangedKeyWithoutTwoSignaturesIsRefusedAndNamed|TestNewKeyCannotVouchForItself|TestEveryByteIsProtected|TestRemovedHospitalCanNoLongerSignEntries'
+line 7 "Signed list: majority rule" network/directory 'TestDJoinsWithTwoOfThree|TestFourHospitalsNeedThree|TestAChangedKeyCannotSign|TestDroppingTheRuleNeedsTheMajority|TestALaboratoryNeitherSignsNorCounts|TestListsWithoutARuleAreUnchanged'
+line 7 "Agreed list" network/agree 'TestAListIsAgreedLikeAnyEntry|TestAListMissedWhileOffIsCaughtUp'
+line 7b "Invitation" network/invite 'TestAnInvitationIsUsedOnceByItsNameInTime|TestTwoTriesAtOnceOneWins|TestForgedInvitationsAreRefused|TestTheAuthorMustBeThisHospital'
 line 8 "Shared entries: sealing" envelope 'TestWrongReceiver|TestContentIsHidden|TestAnyChangedByteIsRefused|TestResealedForAnotherHospital|TestUnknownHospital|TestRemovedHospital|TestEveryEntryHasItsOwnKey|TestRecordsOfDifferentSizesLookTheSame'
 line 8 "Shared entries: agreement" network/agree 'TestReplayAndRepeats|TestTheSameAnswersEverywhere|TestALaterHospitalCannotSteer|TestAPartnerNeverVotes|TestALostDiskNeverErasesAnAgreedEntry'
 line 9 "Access to a shared file" network/shared 'TestNothingLeavesWithoutPressingShare|TestRefusedReadIsAudited|TestNoAccessCannotReadACopy|TestARefusedGrantGivesNoKeys|TestTheKeysOfARefusedGrantAreNotUsed|TestOnlyAnAuthorizedPersonExports'
@@ -47,6 +50,9 @@ line 17 "Partner access" network/partner 'TestAGrantCoversOneKindOfWork|TestAPar
 line 18 "Test page (demo only)" testpage 'TestReceivedTextIsNeverHTML|TestTheSwitchOnlyWithDemo|TestAnotherSiteCannotAct|TestOnlyKnownHostNames'
 line L "Law 25-11, 41 bis 3: the log" audit 'TestDeniedAttemptIsRecorded|TestProgramCannotEditOrDelete|TestViewWithoutReasonIsRefusedAndRecorded|TestCompareNamesAnEditedLine'
 line L "Law 25-11, 41 bis 3: refusals logged" network/shared 'TestRefusedReadIsAudited'
+line L "Law 25-11, 41 bis 3: each read logged" hospital 'TestAReadWritesOneLineWithItsReason|TestListsAreLogged|TestNoAuditLineNoRead'
+line L "Law 25-11, 41 bis 3: shared file read logged" network/shared 'TestAllowedReadIsAudited|TestOnlyAnAuthorizedPersonExports'
+line L "Law 25-11, 41 bis 3: partner results read logged" network/partner 'TestStaffRelayWorkflow'
 line L "Law 25-11, 3: NIN code (weak pseudonymisation)" network/shared 'TestARefusedEntryDoesNotTakeANIN'
 
 scan=$(go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... 2>&1 | tail -1)

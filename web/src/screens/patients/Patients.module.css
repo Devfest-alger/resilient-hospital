@@ -1,0 +1,151 @@
+/* S3 (Figma 156:2558): the search on the starting side, the arrival form in
+   a white column of 560 px on the ending side. */
+.screen {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr) 560px;
+}
+
+.search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--gutter);
+  min-width: 0;
+}
+
+.register {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) 40px;
+  background: var(--color-bg-surface);
+  border-inline-start: 1px solid var(--color-border-default);
+}
+
+.row,
+.row3 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.row3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+.notHer {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-text-secondary);
+}
+
+/* Figma "Patient result row" (129:1775): identity, NIN, last date, Ouvrir. */
+.results {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  display: grid;
+  grid-template-columns: 240px 210px minmax(0, 1fr) 96px;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--size-row-tall);
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.identity,
+.last {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.identity p,
+.last p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nin {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.open {
+  justify-content: center;
+}
+
+/* Figma "Temporary ID": the mention that follows her until admission confirms. */
+.temporary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-text-primary);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-status-danger-fg);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* Under 1200 px: the form under the search. */
+@media (max-width: 1199px) {
+  .screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .register {
+    border-inline-start: 0;
+    border-top: 1px solid var(--color-border-default);
+  }
+
+  .result {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: var(--space-2);
+  }
+
+  .nin,
+  .last {
+    display: none;
+  }
+}
+
+@media (max-width: 719px) {
+  .register {
+    padding-inline: var(--gutter);
+  }
+
+  .row3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

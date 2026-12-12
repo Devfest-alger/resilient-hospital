@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -169,10 +170,15 @@ func TestInvalidRecords(t *testing.T) {
 		"no action":   {Who: "s", Role: "doctor", Decision: Allowed},
 		"bad outcome": {Who: "s", Role: "doctor", Action: "write", Decision: "maybe"},
 		"long field":  {Who: string(long), Role: "doctor", Action: "write", Decision: Allowed},
+		"long reason": {Who: "s", Role: "doctor", Action: "write", Decision: Allowed, Reason: strings.Repeat("x", 1025)},
 	} {
 		if _, err := l.Append(ctx, r); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// A reason may hold 200 typed characters in any script, with what was read.
+	if _, err := l.Append(ctx, Record{Who: "s", Role: "doctor", Action: "write", Decision: Allowed, Reason: strings.Repeat("ب", 400)}); err != nil {
+		t.Errorf("a long Arabic reason: %v", err)
 	}
 }
 

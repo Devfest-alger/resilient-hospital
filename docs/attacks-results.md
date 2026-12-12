@@ -1,15 +1,15 @@
 # Attack results (#18)
 
-Made by `make attacks` on 2026-12-12 05:29, Darwin, on the three demo hospitals.
+Made by `make attacks` on 2026-12-12 06:23, Darwin, on the three demo hospitals.
 Invented data only. "ok" means the attack was stopped.
 
 | # | Attack | Expected | Result |
 |---|---|---|---|
-| 1 | D asks for Amina, no permission | denied, logged | ok: C refused (403 no_access); logged: 2 refused file.read by doctor-01 in C's audit |
+| 1 | D asks for Amina, no permission | denied, logged | ok: C refused (403 no_access); logged: 3 refused file.read by doctor-01 in C's audit |
 | 2 | Pharmacy claims to be a hospital | denied | ok: pharmacy: tunnel up, peer port closed to its group; unknown key claiming B: refused: Get "https://10.42.1.1:8443/peer/hello": remote error: tls: bad certificate |
 | 3 | One byte changed in a record | refused | ok: refused: a real 4537-byte record, each byte changed in turn (4537 tries), none accepted |
-| 4 | Same record sent twice | stored once | ok: stored once: both answers "agreed, position 11", 11 entries before and after |
-| 5 | B's record given to D | cannot open | ok: cannot open: C stores 7 records locked for other hospitals, opens none |
+| 4 | Same record sent twice | stored once | ok: stored once: both answers "agreed, position 15", 15 entries before and after |
+| 5 | B's record given to D | cannot open | ok: cannot open: C stores 9 records locked for other hospitals, opens none |
 | 6 | Old list of hospitals replayed | refused | ok: refused: hospital: directory: version is not newer |
 | 7 | Audit line edited | the check names the line | ok: found: hospital: audit: line 2: content does not match its fingerprint: the line was changed |
 | 8 | Clinic referral with a wrong national number | held | ok: held, no file changed (package test only: not in the running program yet) |

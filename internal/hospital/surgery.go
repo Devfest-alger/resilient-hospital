@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -346,6 +347,9 @@ func (s *Service) surgeryRoutes(mux *http.ServeMux) {
 			return
 		}
 		got, err := s.Rooms(r.Context(), dept)
+		if err == nil {
+			err = s.viewed(r, "", fmt.Sprintf("rooms of %s, %d listed", dept, len(got)))
+		}
 		if err != nil {
 			s.fail(w, err)
 			return
