@@ -140,6 +140,11 @@ On the running hospitals, it plays eight attacks, from a hospital reading
 without permission to an edited audit line, and each must be stopped. It
 needs Go as well. Results: [docs/attacks-results.md](docs/attacks-results.md).
 
+The privacy and security audit, component by component, is
+[docs/security-audit.md](docs/security-audit.md); `./demo/audit/tests.sh`
+reruns its tests and dates the results in
+[docs/audit-results.md](docs/audit-results.md).
+
 A message to a hospital that is down waits in the outbox, then arrives exactly
 once: see [docs/messages.md](docs/messages.md).
 
