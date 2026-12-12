@@ -185,8 +185,7 @@ flowchart TB
   this order: size, signature by a hospital in the signed list, expiry, replay,
   each entry, then the waiting area, where a person must still accept it. The
   sender hears one generic "rejected"; the reason goes to the local audit only.
-  Seen bundle IDs are kept in memory, so a restart forgets them until the
-  bundle expires (`docs/courier.md`). Transport and device enrolment are #112
+  Seen bundle IDs are kept in the database since #112 (`docs/courier.md`). Transport and device enrolment are #112
   and #114.
 - **Network status (#9):** each gateway asks the other hospitals every 10 seconds
   and keeps the answers in memory. A hospital is reachable when its last check

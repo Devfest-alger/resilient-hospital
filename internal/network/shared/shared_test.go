@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -19,6 +20,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/agree"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/rules"
+	"github.com/Devfest-alger/resilient-hospital/internal/store"
 )
 
 // Invented keys from public labels. Never use them outside tests.
@@ -62,6 +64,9 @@ type ledger struct {
 	db   *sql.DB
 	path string
 	dir  members
+
+	down atomic.Bool  // cut off: nothing is agreed
+	lose atomic.Int32 // this many answers lost after the entry is agreed
 }
 
 func newLedger(t *testing.T, dir members) *ledger {
@@ -78,8 +83,19 @@ func newLedger(t *testing.T, dir members) *ledger {
 }
 
 func (l *ledger) Propose(ctx context.Context, raw []byte) (uint64, error) {
+	if l.down.Load() {
+		return 0, errors.New("cut off")
+	}
+	if len(raw) == 0 || len(raw) > agree.MaxEntry {
+		return 0, agree.ErrEntry // as agree.Propose
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// The same bytes again: the same position, as agree does (#39).
+	var p uint64
+	if err := l.db.QueryRow(`SELECT position FROM entries WHERE entry = ?`, raw).Scan(&p); err == nil {
+		return p, nil
+	}
 	tx, err := l.db.Begin()
 	if err != nil {
 		return 0, err
@@ -90,11 +106,17 @@ func (l *ledger) Propose(ctx context.Context, raw []byte) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	var p uint64
 	if err := tx.QueryRow(`INSERT INTO entries (entry, answer, reason) VALUES (?, ?, ?) RETURNING position`, raw, d.Answer, d.Reason).Scan(&p); err != nil {
 		return 0, err
 	}
-	return p, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if l.lose.Load() > 0 {
+		l.lose.Add(-1)
+		return 0, errors.New("the connection dropped before the answer")
+	}
+	return p, nil
 }
 
 func (l *ledger) Entries(ctx context.Context, after uint64, limit int) ([]agree.Entry, error) {
@@ -127,7 +149,12 @@ func network(t *testing.T) (*ledger, map[string]*Files) {
 	l := newLedger(t, m)
 	all := map[string]*Files{}
 	for _, n := range m.names {
-		f, err := New(Keys{n, signing(n), sealing(t, n), ninKey}, l, func() (Members, error) { return m, nil })
+		db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), store.File))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		f, err := New(Keys{n, signing(n), sealing(t, n), ninKey}, l, func() (Members, error) { return m, nil }, db)
 		if err != nil {
 			t.Fatal(err)
 		}

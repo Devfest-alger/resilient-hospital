@@ -126,13 +126,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Before the screens' routes: the shared file needs it.
 	var agreement *agree.Agreement
 	var extra []func(*http.ServeMux)
+	var sendWaiting func(context.Context)
 	if peers != nil {
 		if agreement, err = openAgreement(cfg, peers, logger); err != nil {
 			logger.Error("no agreement with other hospitals", "error", err)
-		} else if add, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
+		} else if add, run, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
 			logger.Warn("no shared file", "error", err)
 		} else {
-			extra = append(extra, add)
+			extra, sendWaiting = append(extra, add), run
 		}
 	}
 	api := n.API(extra...)
@@ -180,6 +181,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		n.Run(ctx)
 	}()
 	if peers != nil {
+		if sendWaiting != nil {
+			wg.Go(func() { sendWaiting(ctx) })
+		}
 		// Opened before the peer port, which then serves it too.
 		if agreement != nil {
 			// The gateway's own audit: it records what crosses to other
@@ -197,6 +201,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		messages := openQueue(cfg, n, peers, logger)
 		wg.Go(func() { messages.Run(ctx) })
 		wg.Go(func() { network.Run(ctx) })
+		if peers.testPage != "" {
+			ln, err := net.Listen("tcp", peers.testPage)
+			if err != nil {
+				logger.Error("no test page", "error", err)
+			} else {
+				logger.Warn("test page open: invented data only", "listen", peers.testPage, "demo", peers.demo)
+				page := newServer(testPage(cfg, n, peers, network, messages, logger), nil)
+				wg.Go(func() { serve(ctx, served{page, ln}) })
+			}
+		}
 		// Messages for a hospital that stays cut off are also copied into
 		// courier bundles (#112).
 		outbox := openOutbox(cfg, n, peers, network, logger)
