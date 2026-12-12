@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditLine } from '../../api/audit'
 import { filterAudit } from './audit'
+import { groupFingerprint, HOSPITAL_NAME, matchesSpoken, minutesLeft } from './hospitals'
 import { initials, STAFF_ID } from './staff'
 
 const line = (who: string, action: AuditLine['action'], allowed: boolean, patient = ''): AuditLine => ({ at: '', who, role: 'doctor', action, detail: {}, patient, allowed })
@@ -33,5 +34,34 @@ describe('S10b accounts', () => {
   it('names a person with an initial', () => {
     expect(initials('Nadia Cherif')).toBe('N. Cherif')
     expect(initials('Nadia')).toBe('Nadia')
+  })
+})
+
+describe('#182 new hospitals', () => {
+  it('accepts names as the gateway does', () => {
+    expect(HOSPITAL_NAME.test('D')).toBe(true)
+    expect(HOSPITAL_NAME.test('hopital-oran-2')).toBe(true)
+    expect(HOSPITAL_NAME.test('../D')).toBe(false)
+    expect(HOSPITAL_NAME.test('D E')).toBe(false)
+    expect(HOSPITAL_NAME.test('')).toBe(false)
+  })
+
+  it('groups a fingerprint by four, to read aloud', () => {
+    expect(groupFingerprint('8e0ed4b957e9')).toBe('8e0e d4b9 57e9')
+  })
+
+  it('approves only once the fingerprint read by phone matches', () => {
+    const fp = '8e0ed4b957e99d65be4a3bfd7cc112f1471b3618cb33f2b87f9fb8b6f3d577e4'
+    expect(matchesSpoken(fp, '8E0E D4B9')).toBe(true)
+    expect(matchesSpoken(fp, '8e0ed4b957')).toBe(true)
+    expect(matchesSpoken(fp, '8e0e d4b')).toBe(false) // too short
+    expect(matchesSpoken(fp, '8e0e d4b8')).toBe(false) // another list
+    expect(matchesSpoken(fp, '')).toBe(false)
+  })
+
+  it('counts the minutes left, never below zero', () => {
+    const now = new Date('2026-12-12T10:00:00Z')
+    expect(minutesLeft(now.getTime() / 1000 + 30 * 60, now)).toBe(30)
+    expect(minutesLeft(now.getTime() / 1000 - 60, now)).toBe(0)
   })
 })

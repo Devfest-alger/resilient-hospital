@@ -198,15 +198,7 @@ func joinRoutes(hospital string, g *gatewayNetwork, door *join.Door, log *slog.L
 			replyJSON(w, joinAnswer{}, join.ErrRequest)
 			return
 		}
-		got, err := approve(r.Context(), hospital, g, door, ask)
-		audit := door.Audit
-		decision, reason := "allowed", fmt.Sprintf("approved the join request %s at %s, list %s", ask.ID, ask.At, ask.Fingerprint)
-		if err != nil {
-			decision, reason = "denied", fmt.Sprintf("approval of the join request %s at %s refused: %v", ask.ID, ask.At, err)
-		}
-		if aerr := audit(r.Context(), "join_approve", decision, reason); aerr != nil {
-			log.Error("approval not audited", "error", aerr)
-		}
+		got, err := approveAudited(r.Context(), hospital, g, door, ask, door.Audit, log)
 		got.Draft = nil
 		replyJSON(w, joinAnswer{Request: &got}, err)
 	})
@@ -250,6 +242,20 @@ func callPeer(ctx context.Context, g *gatewayNetwork, l *directory.List, name, m
 		return err
 	}
 	return json.Unmarshal(raw, into)
+}
+
+// approveAudited approves, and writes the attempt to the audit with write.
+func approveAudited(ctx context.Context, hospital string, g *gatewayNetwork, door *join.Door, ask signAsk,
+	write func(ctx context.Context, action, decision, reason string) error, log *slog.Logger) (join.Waiting, error) {
+	got, err := approve(ctx, hospital, g, door, ask)
+	decision, reason := "allowed", fmt.Sprintf("approved the join request %s at %s, list %s", ask.ID, ask.At, ask.Fingerprint)
+	if err != nil {
+		decision, reason = "denied", fmt.Sprintf("approval of the join request %s at %s refused: %v", ask.ID, ask.At, err)
+	}
+	if aerr := write(ctx, "join_approve", decision, reason); aerr != nil {
+		log.Error("approval not audited", "error", aerr)
+	}
+	return got, err
 }
 
 // approve fetches the request, checks it is the draft the person approved,

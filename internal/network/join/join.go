@@ -45,6 +45,7 @@ const (
 	Pending  = "pending"  // waiting for signatures
 	Proposed = "proposed" // agreed: see Answer
 	Stale    = "stale"    // the trusted list changed under it: ask again
+	Refused  = "refused"  // refused by the hospital whose door holds it
 )
 
 var (
@@ -376,5 +377,26 @@ func (d *Door) Sign(ctx context.Context, id, signer string, sig []byte) (Waiting
 		result = "denied"
 	}
 	d.Audit(ctx, "join_proposed", result, fmt.Sprintf("join of %s: agreed at position %d, %s %s", w.Name, position, decision.Answer, decision.Reason))
+	return d.Get(ctx, id)
+}
+
+// Refuse closes a pending request at this door. Another hospital's refusal
+// is only its own audit line: it simply does not sign.
+func (d *Door) Refuse(ctx context.Context, id, who string) (Waiting, error) {
+	d.signing.Lock()
+	defer d.signing.Unlock()
+	w, err := d.Get(ctx, id)
+	if err != nil {
+		return w, err
+	}
+	if w.State != Pending {
+		return w, ErrClosed
+	}
+	if err := d.Audit(ctx, "join_refuse", "allowed", fmt.Sprintf("join of %s refused at %s by %s", w.Name, d.hospital, who)); err != nil {
+		return w, err
+	}
+	if _, err := d.db.ExecContext(ctx, `UPDATE requests SET state = ? WHERE id = ? AND state = ?`, Refused, id, Pending); err != nil {
+		return w, err
+	}
 	return d.Get(ctx, id)
 }

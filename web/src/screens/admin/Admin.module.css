@@ -129,3 +129,12 @@
     grid-column: 2 / -1;
   }
 }
+
+/* #182: an invitation code or a fingerprint, to read aloud or copy. */
+.code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

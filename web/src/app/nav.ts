@@ -37,6 +37,7 @@ export function tabsFor(person: Person | null): Tab[] {
         ? [
             { to: '/audit', label: 'nav.audit' },
             { to: '/staff', label: 'nav.staff' },
+            { to: '/hospitals', label: 'nav.hospitals' },
             { to: '/', label: 'nav.network' },
           ]
         : []
