@@ -14,6 +14,7 @@
 //	hospital audit checkpoint ... agree on the audit's latest fingerprint
 //	hospital staff init ...      create the first administrator
 //	hospital backup ...          save and restore a node's data, encrypted
+//	hospital recovery ...        split the backup key in three parts; two rebuild it
 //	hospital demo seed ...       load the invented story into a running hospital
 package main
 
@@ -64,6 +65,8 @@ func main() {
 		err = runDemo(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "backup" {
 		err = runBackup(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "recovery" {
+		err = runRecovery(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "staff" {
 		err = runStaff(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	} else {
