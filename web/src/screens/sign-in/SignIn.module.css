@@ -135,3 +135,31 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
+
+/* Under 900 px (#146): the sign-in form goes under the place, full width. */
+@media (max-width: 899px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .place {
+    padding: var(--space-8) var(--gutter);
+  }
+
+  .logo {
+    width: 160px;
+    height: 60.4px;
+    margin-block-end: var(--space-4);
+  }
+
+  .spacer {
+    display: none;
+  }
+
+  .signIn {
+    width: 100%;
+    padding: var(--space-8) var(--gutter) var(--space-12);
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--color-border-default);
+  }
+}

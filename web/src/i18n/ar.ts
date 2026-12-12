@@ -318,4 +318,7 @@ export const ar: Record<TextKey, string> = {
   'network.pending.more': 'موقَّع ومحفوظ هنا. لن يظهر كمتفق عليه إلا بعد موافقة مستشفيين من 3.',
   'network.pending.action': 'في انتظار الاتفاق ({count})',
   'network.see': 'عرض',
+
+  // Phones: back from a detail to its list (#146)
+  'pane.back': 'العودة إلى القائمة',
 }

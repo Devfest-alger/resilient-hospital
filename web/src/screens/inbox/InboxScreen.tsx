@@ -1,10 +1,10 @@
 import { useMemo, type ReactNode } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
 import { medicineName, medicineQuantity, staffName } from '../../api/directory'
 import { getPatient } from '../../api/patients'
 import { listRequests } from '../../api/requests'
 import type { Department, PatientDetail, Request } from '../../api/types'
+import { BackToList } from '../../components/BackToList/BackToList'
 import { RequestStatus } from '../../components/RequestStatus/RequestStatus'
 import { SectionLabel } from '../../components/SectionLabel/SectionLabel'
 import { Cell, WorkList, type Column } from '../../components/WorkList/WorkList'
@@ -12,6 +12,7 @@ import { formatTime } from '../../i18n/dates'
 import type { TextKey } from '../../i18n/fr'
 import { useLanguage } from '../../i18n/i18n'
 import { ageOf } from '../../i18n/patient'
+import { usePane } from '../work-list/pane'
 import listStyles from '../work-list/WorkListScreen.module.css'
 import styles from './Inbox.module.css'
 
@@ -28,7 +29,7 @@ type Props = {
 
 export function InboxScreen({ department, hint, detail }: Props) {
   const { t, language } = useLanguage()
-  const [params, setParams] = useSearchParams()
+  const { params, pane, select, open, back } = usePane()
   const inbox = useQuery({ queryKey: ['requests', 'in', department], queryFn: () => listRequests('in'), refetchInterval: POLL_MS })
   const rows = useMemo(() => inbox.data ?? [], [inbox.data])
   const selectedId = params.get('r') ?? rows[0]?.id ?? null
@@ -67,9 +68,10 @@ export function InboxScreen({ department, hint, detail }: Props) {
   ]
 
   return (
-    <div className={listStyles.screen}>
+    <div className={listStyles.screen} data-pane={pane}>
+      {selected && pane === 'detail' && <BackToList onBack={back} />}
       <div className={listStyles.wideDetail}>
-        <section className={styles.list} aria-labelledby="inbox">
+        <section className={`${styles.list} ${listStyles.listPane}`} aria-labelledby="inbox">
           <SectionLabel number="01" title={t('inbox.received')} count={rows.length} id="inbox" />
           <p className={styles.hint}>{t(hint)}</p>
           <WorkList
@@ -79,11 +81,14 @@ export function InboxScreen({ department, hint, detail }: Props) {
             columns={columns}
             rowKey={(r) => r.id}
             selected={selected?.id ?? null}
-            onSelect={(id) => setParams({ r: id }, { replace: true })}
+            onSelect={select}
+            onOpen={open}
             empty={inbox.isPending ? '' : t('inbox.empty')}
           />
         </section>
-        {selected ? detail(selected, byId.get(selected.patient)) : <aside className={styles.detail} />}
+        <div className={listStyles.detailPane}>
+          {selected ? detail(selected, byId.get(selected.patient)) : <aside className={styles.detail} />}
+        </div>
       </div>
     </div>
   )
