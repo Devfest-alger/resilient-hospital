@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { queueFor, sendRequest, shareEntry, step, toggleLink, toggleNode } from './engine'
+import { heldBy, queueFor, recordOf, sendRequest, shareEntry, step, toggleLink, toggleNode } from './engine'
 import { addLink, type SimState } from './model'
 import { template } from './templates'
 
 // The Done-when of #164, on the model alone.
 
 const id = (s: SimState, hospital: string, code: string) => s.nodes.find((n) => n.hospital === hospital && n.code === code)!.id
+const internet = (s: SimState, x: string, y: string) =>
+  s.links.find((l) => l.type === 'internet' && [l.a, l.b].includes(id(s, x, x)) && [l.a, l.b].includes(id(s, y, y)))!
 
 function run(s: SimState, ms: number, tick = 50): SimState {
   for (let t = 0; t < ms; t += tick) s = step(s, tick)
   return s
 }
 
-describe('the sandbox follows the real rules', () => {
-  it('delivers a request inside hospital A and brings the answer back', () => {
+describe('inside a hospital', () => {
+  it('delivers a request and brings the answer back', () => {
     let s = template('three')
     s = sendRequest(s, id(s, 'A', 'MAT'), id(s, 'A', 'PHA'), false)
     s = run(s, 5000)
@@ -21,20 +23,42 @@ describe('the sandbox follows the real rules', () => {
     expect(s.delivered).toBe(2) // the request, then the answer
   })
 
-  it('queues what is sent to a stopped pharmacy, then empties the queue once, in order', () => {
+  it('a stopped pharmacy still gets its requests: they wait in a queue beside it', () => {
     let s = template('three')
     const pha = id(s, 'A', 'PHA')
     s = toggleNode(s, pha)
     for (let i = 0; i < 3; i++) s = sendRequest(s, id(s, 'A', 'MAT'), pha, false)
     s = run(s, 5000)
-    const queue = queueFor(s, pha)
-    expect(queue.map((p) => p.number)).toEqual([41, 42, 43])
+    expect(queueFor(s, pha).map((p) => p.number)).toEqual([41, 42, 43])
+    expect(heldBy(s, id(s, 'A', 'MAT'))).toHaveLength(0) // nothing stays with the sender
+  })
 
+  it('when the pharmacy starts again, its queue goes in, in order, each once', () => {
+    let s = template('three')
+    const pha = id(s, 'A', 'PHA')
+    s = toggleNode(s, pha)
+    for (let i = 0; i < 3; i++) s = sendRequest(s, id(s, 'A', 'MAT'), pha, false)
+    s = run(s, 5000)
     s = toggleNode(s, pha)
     s = run(s, 10_000)
     expect(queueFor(s, pha)).toHaveLength(0)
     expect(s.received[pha]).toHaveLength(3)
+    expect(s.log.filter((l) => l.key === 'logDrained').map((l) => l.params.n).reverse()).toEqual(['41', '42', '43'])
     expect(s.duplicates).toBe(0)
+    expect(s.packets).toHaveLength(0) // the answers came back too
+  })
+
+  it('a cut cable: the sender keeps the request and tries again', () => {
+    let s = template('three')
+    const pha = id(s, 'A', 'PHA')
+    const cable = s.links.find((l) => [l.a, l.b].includes(pha))!
+    s = toggleLink(s, cable.id)
+    s = sendRequest(s, id(s, 'A', 'MAT'), pha, false)
+    s = run(s, 3000)
+    expect(heldBy(s, id(s, 'A', 'MAT'))).toHaveLength(1)
+    s = toggleLink(s, cable.id)
+    s = run(s, 35_000)
+    expect(s.received[pha]).toHaveLength(1)
   })
 
   it('says "call them" when an urgent request is not received after a minute', () => {
@@ -46,36 +70,37 @@ describe('the sandbox follows the real rules', () => {
     s = run(s, 2000, 500)
     expect(s.log.some((l) => l.key === 'logCall')).toBe(true)
   })
+})
 
-  it('keeps A\'s entry waiting while A is cut off, as B and C still agree, then delivers each once', () => {
+describe('between hospitals: one shared record, a copy in each', () => {
+  it('cut from B, A still gets B\'s entry through C\'s copy, live', () => {
     let s = template('three')
-    const a = id(s, 'A', 'A')
-    for (const l of s.links.filter((l) => l.type === 'internet' && (l.a === a || l.b === a))) s = toggleLink(s, l.id)
-
-    s = shareEntry(s, a)
+    s = toggleLink(s, internet(s, 'A', 'B').id)
     s = shareEntry(s, id(s, 'B', 'B'))
-    s = run(s, 10_000)
-    const fromA = s.entries.find((e) => e.author === 'A')!
-    const fromB = s.entries.find((e) => e.author === 'B')!
-    expect(fromA.agreed).toBe(false)
-    expect(fromB.agreed).toBe(true) // B and C are two of three
-
-    for (const l of s.links.filter((l) => !l.up)) s = toggleLink(s, l.id)
-    s = run(s, 40_000)
-    expect(s.entries.find((e) => e.author === 'A')!.agreed).toBe(true)
-    expect(s.duplicates).toBe(0)
-    expect(s.packets).toHaveLength(0)
+    s = run(s, 4000)
+    expect(s.logs.A).toEqual(s.logs.B)
+    expect(s.log.some((l) => l.key === 'logRelayed' && l.params.h === 'A' && l.params.via === 'C')).toBe(true)
+    expect(s.entries[0].agreed).toBe(true)
   })
 
-  it('never routes an entry from A to B through C', () => {
+  it('A cut from both: its entry waits, B and C still agree, then A catches up from their copies', () => {
     let s = template('three')
-    const ab = s.links.find((l) => l.type === 'internet' && [l.a, l.b].includes(id(s, 'A', 'A')) && [l.a, l.b].includes(id(s, 'B', 'B')))!
-    s = toggleLink(s, ab.id)
+    s = toggleLink(s, internet(s, 'A', 'B').id)
+    s = toggleLink(s, internet(s, 'A', 'C').id)
     s = shareEntry(s, id(s, 'A', 'A'))
-    s = run(s, 5000)
-    const entry = s.entries[0]
-    expect(entry.stored.sort()).toEqual(['A', 'C'])
-    expect(queueFor(s, id(s, 'B', 'B'))).toHaveLength(1)
+    s = shareEntry(s, id(s, 'B', 'B'))
+    s = run(s, 4000)
+    expect(s.entries.find((e) => e.author === 'A')!.agreed).toBe(false)
+    expect(s.entries.find((e) => e.author === 'B')!.agreed).toBe(true)
+    expect(recordOf(s, 'A').behind).toBe(1)
+
+    s = toggleLink(s, internet(s, 'A', 'C').id) // one link back is enough
+    s = run(s, 4000)
+    expect(recordOf(s, 'A').behind).toBe(0)
+    expect(recordOf(s, 'B').behind).toBe(0) // B gets A's entry through C
+    expect(s.entries.every((e) => e.agreed)).toBe(true)
+    expect(s.duplicates).toBe(0)
+    expect(s.packets).toHaveLength(0)
   })
 
   it('refuses a link from a department to another hospital, and says why', () => {

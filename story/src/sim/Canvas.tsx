@@ -1,7 +1,7 @@
 import { useRef, type PointerEvent } from 'react'
-import { queueFor } from './engine'
+import { heldBy, queueFor, recordOf } from './engine'
 import type { SimNode, SimState } from './model'
-import type { SIM_TEXT } from './text'
+import { fill, type SIM_TEXT } from './text'
 import styles from './Canvas.module.css'
 
 // The sandbox's canvas (#164). Figma identity: a circle is a hospital (its
@@ -27,7 +27,7 @@ type Props = {
 
 export const WIDTH = 1100
 export const HEIGHT = 720
-const QUEUE_SHOWN = 6
+const QUEUE_SHOWN = 7
 
 export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNode, onLink, onMove }: Props) {
   const svg = useRef<SVGSVGElement>(null)
@@ -78,7 +78,8 @@ export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNod
     const xs = ns.map((n) => n.x)
     const ys = ns.map((n) => n.y)
     const pad = 70
-    return { h, x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, hgt: Math.max(...ys) - Math.min(...ys) + pad * 2 }
+    const below = 100 // room for a gateway's name and its copy of the record
+    return { h, x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, hgt: Math.max(...ys) - Math.min(...ys) + pad + below }
   })
 
   return (
@@ -147,6 +148,11 @@ export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNod
       {state.nodes.map((n) => {
         const isSelected = (selected?.type === 'node' && selected.id === n.id) || linkFrom === n.id
         const queue = queueFor(state, n.id)
+        const held = heldBy(state, n.id)
+        const record = n.kind === 'gateway' ? recordOf(state, n.hospital) : null
+        // A stopped department always shows its queue, even empty: it is where
+        // its requests go while it is stopped.
+        const showQueue = n.kind === 'department' && (!n.up || queue.length > 0)
         const cls = [styles.node, n.up ? '' : styles.down, isSelected ? styles.selected : '']
         return (
           <g key={n.id} className={cls.join(' ')} transform={`translate(${n.x} ${n.y})`} onPointerDown={(e) => downOnNode(e, n)}>
@@ -168,16 +174,39 @@ export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNod
               </text>
             )}
 
-            {/* The queue beside the machine: what waits for it, in order. */}
-            {queue.length > 0 && (
-              <g className={styles.queue} transform={`translate(${n.kind === 'switch' ? 62 : 42} 24)`}>
+            {/* The queue beside a stopped department: its requests arrive and
+                wait there, in order; it takes them in when it is back. */}
+            {showQueue && (
+              <g className={styles.queueBox} transform="translate(46 -34)">
+                <line className={styles.queueLink} x1={-16} y1={20} x2={0} y2={20} />
+                <line className={styles.queueLink} x1={-16} y1={48} x2={0} y2={48} />
+                <rect className={styles.queueFrame} x={0} y={0} width={62} height={68} />
                 {queue.slice(0, QUEUE_SHOWN).map((p, i) => (
-                  <rect key={p.id} className={p.called ? styles.queueAlarm : styles[`queue_${p.kind}`]} x={0} y={-i * 13} width={18} height={10} />
+                  <rect key={p.id} className={p.called ? styles.queueAlarm : styles[`queue_${p.kind}`]} x={6} y={58 - i * 8.5} width={50} height={6.5} />
                 ))}
-                <text className={styles.queueCount} x={24} y={8}>
-                  {queue.length}
+                <text className={styles.queueCount} x={31} y={-6}>
+                  {fill(words.queueBox, { n: String(queue.length) })}
                 </text>
               </g>
+            )}
+
+            {/* Kept by this machine: no way leads to the receiver (a cut link). */}
+            {held.length > 0 && (
+              <text className={styles.held} x={-36} y={-38}>
+                {fill(words.heldShort, { n: String(held.length) })}
+              </text>
+            )}
+
+            {/* A hospital's copy of the shared record, and how far behind it is. */}
+            {record && (
+              <>
+                <text className={styles.record} y={66}>
+                  {fill(words.record, { n: String(record.held) })}
+                </text>
+                <text className={record.behind ? styles.behind : styles.upToDate} y={81}>
+                  {record.behind ? fill(words.behind, { n: String(record.behind) }) : words.upToDate}
+                </text>
+              </>
             )}
           </g>
         )

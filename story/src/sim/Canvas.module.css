@@ -160,11 +160,18 @@ circle.shape {
   stroke-dasharray: 5 4;
 }
 
-/* The queue: one small block per waiting item, blue like "sent, waiting";
-   red once an urgent one should be called. */
-.queue rect {
-  stroke: var(--color-bg-surface);
-  stroke-width: 1;
+/* The queue beside a stopped department: a box tied to it, one bar per
+   item, blue like "sent, waiting"; red once an urgent one should be called. */
+.queueFrame {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-text-primary);
+  stroke-width: 1.5;
+}
+
+.queueLink {
+  stroke: var(--color-text-primary);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
 }
 
 .queue_request {
@@ -184,7 +191,49 @@ circle.shape {
 }
 
 .queueCount {
+  font-size: 12px;
+  font-weight: 700;
+  text-anchor: middle;
+  fill: var(--color-text-primary);
+  paint-order: stroke;
+  stroke: var(--color-bg-page);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+/* Kept by the sender, retrying. */
+.held {
   font-size: 13px;
   font-weight: 700;
-  fill: var(--color-text-primary);
+  text-anchor: end;
+  fill: var(--blue-800);
+  paint-order: stroke;
+  stroke: var(--color-bg-page);
+  stroke-width: 4px;
+}
+
+/* A gateway's copy of the shared record. */
+.record,
+.upToDate,
+.behind {
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--color-bg-surface);
+  stroke-width: 4px;
+}
+
+.record,
+.upToDate {
+  fill: var(--color-text-muted);
+}
+
+.upToDate {
+  fill: var(--color-status-success-solid);
+}
+
+.behind {
+  fill: var(--blue-800);
 }

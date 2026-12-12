@@ -6,7 +6,7 @@ import failed from '../../../web/src/assets/glyphs/failed.svg'
 import queued from '../../../web/src/assets/glyphs/queued.svg'
 import type { Language } from '../text'
 import { Canvas, type Selection, type Tool } from './Canvas'
-import { queueFor, sendRequest, shareEntry, toggleLink, toggleNode } from './engine'
+import { heldBy, queueFor, recordOf, sendRequest, shareEntry, toggleLink, toggleNode } from './engine'
 import { addLink, addNode, DEPARTMENTS, freeLetter, hospitals, label, remove, type LinkRefusal, type SimState } from './model'
 import { TEMPLATES, template, type TemplateId } from './templates'
 import { fill, SIM_TEXT, type SimWord } from './text'
@@ -108,7 +108,7 @@ export function Sandbox({ language }: { language: Language }) {
 
   const node = selected?.type === 'node' ? state.nodes.find((n) => n.id === selected.id) : undefined
   const link = selected?.type === 'link' ? state.links.find((l) => l.id === selected.id) : undefined
-  const waiting = state.packets.filter((p) => p.state === 'waiting').length
+  const waiting = state.packets.filter((p) => p.kind !== 'entry' && p.state !== 'moving').length
   const voters = hospitals(state).length
 
   return (
@@ -251,6 +251,7 @@ export function Sandbox({ language }: { language: Language }) {
                   <li>{words.help2}</li>
                   <li>{words.help3}</li>
                   <li>{words.help4}</li>
+                  <li>{words.help5}</li>
                 </ol>
               </>
             )}
@@ -327,6 +328,8 @@ type InspectorProps = {
 function NodeInspector({ state, words, id, target, setTarget, urgent, setUrgent, update, onRemove }: InspectorProps) {
   const node = state.nodes.find((n) => n.id === id)!
   const queue = queueFor(state, id)
+  const held = heldBy(state, id)
+  const record = node.kind === 'gateway' ? recordOf(state, node.hospital) : null
   const others = state.nodes.filter((n) => n.kind === 'department' && n.hospital === node.hospital && n.id !== id)
   const to = others.some((n) => n.id === target) ? target : (others[0]?.id ?? '')
   const kindWord = node.kind === 'department' ? words.kindDepartment : node.kind === 'switch' ? words.kindSwitch : words.kindGateway
@@ -370,12 +373,17 @@ function NodeInspector({ state, words, id, target, setTarget, urgent, setUrgent,
         </div>
       )}
 
-      {node.kind === 'gateway' && (
+      {node.kind === 'gateway' && record && (
         <div className={styles.form}>
           <button type="button" className={styles.primary} disabled={!node.up} onClick={() => update((s) => shareEntry(s, id))}>
             {words.share}
           </button>
           <p className={styles.sub}>{words.shareNote}</p>
+          <span className="overline">{words.recordTitle}</span>
+          <p className={styles.state}>
+            <img src={record.behind ? queued : accepted} width={14} height={14} alt="" />
+            {fill(words.record, { n: String(record.held) })} · {record.behind ? fill(words.behind, { n: String(record.behind) }) : words.upToDate}
+          </p>
         </div>
       )}
 
@@ -396,6 +404,22 @@ function NodeInspector({ state, words, id, target, setTarget, urgent, setUrgent,
               </li>
             ))}
           </ol>
+        )}
+        {held.length > 0 && (
+          <>
+            <span className="overline">
+              {words.held} · <span className="data">{held.length}</span>
+            </span>
+            <ol className={styles.queueList}>
+              {held.slice(0, 5).map((p) => (
+                <li key={p.id}>
+                  <img src={queued} width={12} height={12} alt="" />
+                  <span className="data">n°{p.number}</span>
+                  <span>→ {label(state.nodes.find((n) => n.id === p.to) ?? node)}</span>
+                </li>
+              ))}
+            </ol>
+          </>
         )}
         <p className={styles.sub}>
           {words.received} · <span className="data">{(state.received[id] ?? []).length}</span>
