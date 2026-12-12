@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/Devfest-alger/resilient-hospital/internal/audit"
 	"github.com/Devfest-alger/resilient-hospital/internal/backup"
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
@@ -155,6 +157,12 @@ func backupRestore(ctx context.Context, cfgPath, identityPath, from string, out 
 	if err != nil {
 		return fmt.Errorf("%s: %w", identityPath, err)
 	}
+	return restoreWith(ctx, cfg, id, from, out)
+}
+
+// restoreWith restores a backup with a private key already read: from its
+// file, or rebuilt from recovery parts (`hospital recovery restore`).
+func restoreWith(ctx context.Context, cfg *config.Config, id age.Identity, from string, out io.Writer) error {
 	f, err := os.Open(from)
 	if err != nil {
 		return err
