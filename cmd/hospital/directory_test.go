@@ -140,3 +140,77 @@ func TestDirectoryPrintsTheNebulaAuthorities(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// #178, as an administrator runs it: a list with the majority rule; D's PC
+// makes its keys and sends only the public half; the hospitals sign one at a
+// time, check says what is missing, and 2 of 3 is enough.
+func TestAdmitDByAMajority(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	if err := os.WriteFile(at("ca.crt"), []byte(nebulaCA), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for _, name := range []string{"A", "B", "C"} {
+		keys[name] = must(t, "keygen", "-name", name, "-out", dir)
+	}
+	path := draft(t, dir, "1", keys)
+	text, _ := os.ReadFile(path)
+	os.WriteFile(path, []byte(strings.Replace(string(text), "founders: [A, B, C]\n", "founders: [A, B, C]\nrule: majority\n", 1)), 0o600)
+	list := at("list.signed")
+	if out := must(t, "create", "-draft", path, "-out", list); !strings.Contains(out, "rule: a majority of the hospitals sign the next list") {
+		t.Fatalf("show: %s", out)
+	}
+	must(t, "sign", "-file", list, "-key", at("A.key"))
+	must(t, "sign", "-file", list, "-key", at("B.key"))
+	fp := regexp.MustCompile(`fingerprint: ([0-9a-f]{64})`).FindStringSubmatch(must(t, "show", "-file", list))[1]
+	data := at("node-a")
+	must(t, "import", "-data", data, "-file", list, "-fingerprint", fp)
+
+	// D's own PC: its key file stays there; only the printed public half goes.
+	pcD := filepath.Join(dir, "pc-d")
+	os.Mkdir(pcD, 0o700)
+	public := must(t, "keygen", "-name", "D", "-out", pcD)
+	os.WriteFile(filepath.Join(pcD, "ca.crt"), []byte(nebulaCA), 0o600)
+	member := "name: D\ntype: hospital\naddress: 10.42.4.1\nrange: 10.42.4.0/24\nnebula_ca_file: ca.crt\n" + public
+	os.WriteFile(filepath.Join(pcD, "member.yaml"), []byte(member), 0o600)
+
+	next := at("next.signed")
+	trusted := filepath.Join(data, storedDirectory)
+	if out := must(t, "add-member", "-file", trusted, "-member", filepath.Join(pcD, "member.yaml"), "-out", next); !strings.Contains(out, "draft of version 2 with D; it needs 2 signatures of: A, B, C") {
+		t.Fatalf("add-member: %s", out)
+	}
+	if _, err := dirCmd(t, "add-member", "-file", trusted, "-member", filepath.Join(pcD, "member.yaml"), "-out", at("again")); err != nil {
+		t.Fatalf("drafting twice: %v", err)
+	}
+	must(t, "sign", "-file", next, "-key", at("A.key"))
+	out, err := dirCmd(t, "check", "-trusted", trusted, "-file", next)
+	if err == nil || !strings.Contains(out, "signed by 1 of the 2 needed: A") || !strings.Contains(out, "may still sign: B, C") {
+		t.Fatalf("1 of 3: %v %s", err, out)
+	}
+	if _, err := dirCmd(t, "import", "-data", data, "-file", next); err == nil {
+		t.Fatal("1 of 3 was imported")
+	}
+	// D signing its own admission makes the file refused: only those allowed
+	// may sign, any other signature is refused.
+	must(t, "sign", "-file", next, "-key", filepath.Join(pcD, "D.key"))
+	if _, err := dirCmd(t, "check", "-trusted", trusted, "-file", next); err == nil {
+		t.Fatal("A and D were enough")
+	}
+	must(t, "sign", "-file", at("again"), "-key", at("A.key"))
+	must(t, "sign", "-file", at("again"), "-key", at("C.key"))
+	if out := must(t, "check", "-trusted", trusted, "-file", at("again")); !strings.Contains(out, "accepted") {
+		t.Fatalf("2 of 3: %s", out)
+	}
+	if out := must(t, "import", "-data", data, "-file", at("again")); !strings.Contains(out, "accepted version 2") {
+		t.Fatalf("import: %s", out)
+	}
+	// #187: the stored list loads again, as at the gateway's next start.
+	if out := must(t, "import", "-data", data, "-file", at("again")); !strings.Contains(out, "accepted version 2") {
+		t.Fatalf("import again: %s", out)
+	}
+	// Adding D again is refused: it is in the list.
+	if _, err := dirCmd(t, "add-member", "-file", trusted, "-member", filepath.Join(pcD, "member.yaml"), "-out", at("third")); err == nil {
+		t.Fatal("D added twice")
+	}
+}

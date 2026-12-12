@@ -411,6 +411,12 @@ func (a *Agreement) Decision(ctx context.Context, position uint64) (rules.Decisi
 	return a.entries.decision(ctx, position)
 }
 
+// AgreedList is the last agreed list of hospitals (#179), or nil before any.
+// Applying it is #172.
+func (a *Agreement) AgreedList(ctx context.Context) ([]byte, error) {
+	return rules.AgreedList(ctx, a.entries.db)
+}
+
 // Entries returns at most limit agreed entries after a position.
 func (a *Agreement) Entries(ctx context.Context, after uint64, limit int) ([]Entry, error) {
 	return a.entries.list(ctx, after, limit)

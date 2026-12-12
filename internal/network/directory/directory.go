@@ -3,11 +3,17 @@
 //
 // A file is the list's bytes plus signatures over exactly those bytes. A node
 // trusts a first list because a person checked its fingerprint, and a later
-// one only if two founding hospitals of the list it already trusts signed it.
+// one only if enough hospitals of the list it already trusts signed it. How
+// many is the trusted list's rule:
+//   - "majority": more than half of its hospitals (2 of 3, 3 of 4, 3 of 5).
+//     A newcomer never signs its own admission: it is not in the trusted list.
+//   - no rule (the first lists): two of the three founders.
+//
 // Keys inside a new file never vouch for that file.
 //
-// Two founders replace the third one's key. The founder concerned does not
-// sign, so every accepted file can still be checked against its own keys.
+// A hospital whose keys the new file changes cannot sign it: every signature
+// must check against the signer's keys in both lists. So the others replace
+// its key, and every accepted file can still be checked against its own keys.
 package directory
 
 import (
@@ -43,7 +49,7 @@ const (
 
 var (
 	ErrMalformed   = errors.New("directory: malformed list")
-	ErrSignatures  = errors.New("directory: needs the signatures of two founding hospitals")
+	ErrSignatures  = errors.New("directory: needs the signatures of a majority of the hospitals (or of two founders, without the majority rule)")
 	ErrVersion     = errors.New("directory: version is not newer")
 	ErrFounders    = errors.New("directory: founding hospitals cannot change")
 	ErrFingerprint = errors.New("directory: fingerprint does not match")
@@ -53,6 +59,10 @@ var (
 	memberName  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,31}$`)
 	memberTypes = []string{"hospital", "lab", "pharmacy", "clinic"}
 )
+
+// Majority is the rule that a majority of the trusted list's hospitals sign
+// the next list.
+const Majority = "majority"
 
 // Member is one participant.
 type Member struct {
@@ -70,6 +80,8 @@ type Content struct {
 	Version  uint64
 	Founders []string
 	Members  []Member
+	// Rule says who signs the next list: Majority, or "" for two founders.
+	Rule string
 }
 
 // KeyChangeError warns that a refused file would have replaced keys.
@@ -98,6 +110,8 @@ type wireList struct {
 	Version  uint64       `cbor:"version"`
 	Founders []string     `cbor:"founders"`
 	Members  []wireMember `cbor:"members"`
+	// Rule, empty in the first lists: their bytes are unchanged.
+	Rule string `cbor:"rule,omitempty"`
 }
 
 type wireMember struct {
@@ -138,7 +152,7 @@ func New(c Content) ([]byte, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	w := wireList{Version: c.Version, Founders: c.Founders}
+	w := wireList{Version: c.Version, Founders: c.Founders, Rule: c.Rule}
 	for _, m := range c.Members {
 		w.Members = append(w.Members, wireMember{m.Name, m.Type, m.Address.String(), m.Range.String(), m.NebulaCA, m.SigningKey, m.SealingKey})
 	}
@@ -202,6 +216,12 @@ func Found(raw []byte, fingerprint string) (*List, error) {
 
 // Load reads the file a node accepted earlier. Never use it for a file that
 // came from elsewhere: use Found or Update.
+//
+// It checks what a list can show alone: at least two signatures, each by a
+// signer the list allows, valid under the list's own keys. It cannot check
+// the full count: under the majority rule, a list that admits D was signed by
+// a majority of the hospitals before D, fewer than a majority after (#187).
+// Trust came from Update, or from a person checking the fingerprint.
 func Load(raw []byte) (*List, error) {
 	f, err := decodeFile(raw)
 	if err != nil {
@@ -211,8 +231,14 @@ func Load(raw []byte) (*List, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSignatures(f, c); err != nil {
-		return nil, err
+	who, _ := Signers(c)
+	if len(f.Signatures) < needed {
+		return nil, ErrSignatures
+	}
+	for name, sig := range f.Signatures {
+		if !slices.Contains(who, name) || !verifies(c, name, f.List, sig) {
+			return nil, ErrSignatures
+		}
 	}
 	return &List{c, bytes.Clone(raw), f.List}, nil
 }
@@ -241,7 +267,8 @@ func (l *List) Update(raw []byte) (*List, error) {
 	if next.Version <= l.content.Version {
 		return nil, ErrVersion
 	}
-	if err := checkSignatures(f, next); err != nil {
+	// The signers' keys must be the same in the new list.
+	if err := sameSigners(f, next); err != nil {
 		return nil, l.explain(f.List, err)
 	}
 	return &List{next, bytes.Clone(raw), f.List}, nil
@@ -274,6 +301,39 @@ func KeyChanges(old, next *List) []string {
 	}
 	slices.Sort(changed)
 	return changed
+}
+
+// Content returns a copy of what the list says, to draft the next one.
+func (l *List) Content() Content {
+	c := l.content
+	c.Founders = slices.Clone(c.Founders)
+	c.Members = make([]Member, len(l.content.Members))
+	for i, m := range l.content.Members {
+		c.Members[i] = m.clone()
+	}
+	return c
+}
+
+// Signed lists who validly signed a file meant to follow l, and how many
+// must: a signature counts if its signer may sign after l and its key is the
+// same in both lists. It decides nothing: Update does.
+func (l *List) Signed(raw []byte) (good []string, need int, err error) {
+	f, err := decodeFile(raw)
+	if err != nil {
+		return nil, 0, err
+	}
+	next, err := decodeList(f.List)
+	if err != nil {
+		return nil, 0, err
+	}
+	who, need := Signers(l.content)
+	for name, sig := range f.Signatures {
+		if slices.Contains(who, name) && verifies(l.content, name, f.List, sig) && verifies(next, name, f.List, sig) {
+			good = append(good, name)
+		}
+	}
+	slices.Sort(good)
+	return good, need, nil
 }
 
 // File returns the exact bytes to store and to hand to another hospital.
@@ -357,23 +417,50 @@ func (m Member) clone() Member {
 	return m
 }
 
-// checkSignatures needs two founders of c, and refuses any other signature.
+// Signers says who may sign the list that follows c, and how many must.
+func Signers(c Content) (who []string, need int) {
+	if c.Rule != Majority {
+		return slices.Clone(c.Founders), needed
+	}
+	for _, m := range c.Members {
+		if m.Type == "hospital" {
+			who = append(who, m.Name)
+		}
+	}
+	return who, len(who)/2 + 1
+}
+
+// checkSignatures needs enough of c's signers (see Signers), each checked
+// against its key in c, and refuses any other signature.
 func checkSignatures(f wireFile, c Content) error {
+	who, need := Signers(c)
 	valid := 0
 	for name, sig := range f.Signatures {
-		if !slices.Contains(c.Founders, name) {
-			return ErrSignatures
-		}
-		i := slices.IndexFunc(c.Members, func(m Member) bool { return m.Name == name })
-		if i < 0 || ed25519.VerifyWithOptions(c.Members[i].SigningKey, f.List, sig, &ed25519.Options{Context: signContext}) != nil {
+		if !slices.Contains(who, name) || !verifies(c, name, f.List, sig) {
 			return ErrSignatures
 		}
 		valid++
 	}
-	if valid < needed {
+	if valid < need {
 		return ErrSignatures
 	}
 	return nil
+}
+
+// sameSigners checks every signature again against the signer's key in the
+// new list c: a hospital whose key c changes, or that c removes, cannot sign.
+func sameSigners(f wireFile, c Content) error {
+	for name, sig := range f.Signatures {
+		if !verifies(c, name, f.List, sig) {
+			return ErrSignatures
+		}
+	}
+	return nil
+}
+
+func verifies(c Content, name string, list, sig []byte) bool {
+	i := slices.IndexFunc(c.Members, func(m Member) bool { return m.Name == name })
+	return i >= 0 && ed25519.VerifyWithOptions(c.Members[i].SigningKey, list, sig, &ed25519.Options{Context: signContext}) == nil
 }
 
 func encode(f wireFile) ([]byte, error) {
@@ -400,7 +487,7 @@ func decodeList(raw []byte) (Content, error) {
 	if decMode.Unmarshal(raw, &w) != nil {
 		return Content{}, ErrMalformed
 	}
-	c := Content{Version: w.Version, Founders: w.Founders}
+	c := Content{Version: w.Version, Founders: w.Founders, Rule: w.Rule}
 	for _, m := range w.Members {
 		address, errAddress := netip.ParseAddr(m.Address)
 		prefix, errRange := netip.ParsePrefix(m.Range)
@@ -418,6 +505,9 @@ func (c Content) validate() error {
 	}
 	if c.Version == 0 {
 		return bad("version starts at 1")
+	}
+	if c.Rule != "" && c.Rule != Majority {
+		return bad("unknown rule %q", c.Rule)
 	}
 	if len(c.Members) > maxMembers {
 		return bad("too many members")
