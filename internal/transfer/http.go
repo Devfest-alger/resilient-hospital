@@ -29,6 +29,30 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("POST /api/transfers/out/{id}/confirm", s.Staff.Require(staff.ConfirmMove, http.HandlerFunc(s.confirm)))
 	mux.Handle("POST /api/transfers/in/{id}/answer", s.Staff.Require(staff.AskTransfer, http.HandlerFunc(s.answer)))
 	mux.Handle("POST /api/transfers/in/{id}/arrive", s.Staff.Require(staff.AcceptPatient, http.HandlerFunc(s.arrive)))
+	// #46: the codes printed on the form, and the scanned codes.
+	mux.Handle("GET /api/transfers/out/{id}/paper", s.Staff.Require(staff.ReadIdentity, http.HandlerFunc(s.paper)))
+	mux.Handle("POST /api/paper/read", s.Staff.Require(staff.ReadClinical, http.HandlerFunc(s.scan(false))))
+	mux.Handle("POST /api/paper/submit", s.Staff.Require(staff.ShareFile, http.HandlerFunc(s.scan(true))))
+}
+
+func (s *Server) paper(w http.ResponseWriter, r *http.Request) {
+	p, _ := staff.Signed(r.Context())
+	v, err := s.Transfers.Paper(r.Context(), p.ID, r.PathValue("id"))
+	s.reply(w, v, err)
+}
+
+func (s *Server) scan(submit bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Entries [][]string `json:"entries"` // each entry: all its codes
+		}
+		if !s.readUpTo(w, r, &in, 64<<10) {
+			return
+		}
+		p, _ := staff.Signed(r.Context())
+		v, err := s.Transfers.ScanPaper(r.Context(), p.ID, in.Entries, submit)
+		s.reply(w, v, err)
+	}
 }
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +125,11 @@ type failure struct {
 }
 
 func (s *Server) read(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	return s.readUpTo(w, r, v, 16<<10)
+}
+
+func (s *Server) readUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		s.send(w, http.StatusBadRequest, nil, &failure{"invalid", "The request is not valid JSON of the expected shape."})

@@ -40,7 +40,7 @@ func sharedRoutes(c *config.Config, n *node.Node, g *gatewayNetwork, a *agree.Ag
 	relay := &partner.Server{Partners: partners, Staff: n.Staff, Files: files, Logger: log}
 	// Transfers (#45): their messages go through the queue, opened later,
 	// which takes the handlers from g.
-	g.transfers = &transfer.Service{DB: n.DB, Self: c.Hospital, Files: files, FileOf: s.FileOf, Hospital: n.Hospital, Audit: n.Audit,
+	g.transfers = &transfer.Service{DB: n.DB, Self: c.Hospital, Files: files, Printed: files, FileOf: s.FileOf, Hospital: n.Hospital, Audit: n.Audit,
 		Hospitals: func() ([]string, error) {
 			l, err := g.list()
 			if err != nil {

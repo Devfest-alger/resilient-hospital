@@ -88,6 +88,8 @@ type Service struct {
 	// Hospitals names the hospitals of the signed list.
 	Hospitals func() ([]string, error)
 	Now       func() time.Time
+	// Paper carries the entries printed on the form (#46). Nil: no codes.
+	Printed PaperFiles
 }
 
 func (s *Service) now() time.Time {

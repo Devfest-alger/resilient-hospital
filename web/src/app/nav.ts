@@ -22,6 +22,7 @@ export function tabsFor(person: Person | null): Tab[] {
         { to: '/patients', label: 'nav.patients' },
         { to: '/beds', label: 'nav.beds' },
         { to: '/transfers', label: 'nav.transfers' },
+        { to: '/paper', label: 'nav.paper' },
       ]
     case 'admission':
       return [
