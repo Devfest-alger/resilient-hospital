@@ -165,10 +165,21 @@ type Held struct {
 }
 
 // Pending lists what is waiting, oldest first.
-func (s *Store) Pending(ctx context.Context) ([]Held, error) {
+func (s *Store) Pending(ctx context.Context) ([]Held, error) { return s.pending(ctx, -1, 0) }
+
+// PendingPage bounds a staff HTTP response. Pending retains its library
+// contract for callers that need all held entries.
+func (s *Store) PendingPage(ctx context.Context, limit, offset int) ([]Held, error) {
+	if limit < 1 || limit > 100 || offset < 0 || offset > 10000 {
+		return nil, ErrInvalid
+	}
+	return s.pending(ctx, limit, offset)
+}
+
+func (s *Store) pending(ctx context.Context, limit, offset int) ([]Held, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT from_hospital, entry_id, type, nin, name, birth, sex, order_id, payload, received_at
-		 FROM held WHERE status='held' ORDER BY received_at, from_hospital, entry_id`)
+		 FROM held WHERE status='held' ORDER BY received_at, from_hospital, entry_id LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, err
 	}

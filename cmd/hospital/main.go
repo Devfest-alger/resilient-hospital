@@ -126,9 +126,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if peers != nil {
 		if agreement, err = openAgreement(cfg, peers, logger); err != nil {
 			logger.Error("no agreement with other hospitals", "error", err)
-		} else if add, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
+		} else if add, closeShared, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
 			logger.Warn("no shared file", "error", err)
 		} else {
+			defer closeShared()
 			extra = append(extra, add)
 		}
 	}

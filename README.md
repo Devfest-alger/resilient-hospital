@@ -118,6 +118,8 @@ once: see [docs/messages.md](docs/messages.md).
 checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
 on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
 
+Partner laboratories: a hospital grants a listed partner one laboratory request. The partner's signed result waits until a person accepts it, then is shared under the hospital's signature. Partners never vote or hold a file key. `GET /api/shared/{patient}/fhir` exports a FHIR R4 Bundle with a Provenance per entry (see [docs/partners-fhir.md](docs/partners-fhir.md)).
+
 A courier bundle is a set of sealed entries signed by the sending hospital, which
 a device can carry without reading or changing it. On arrival it is checked and
 held for a person: see [docs/courier.md](docs/courier.md).

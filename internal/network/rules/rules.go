@@ -37,6 +37,7 @@ const (
 	NotOwner     = "not_owner"     // it replaces another hospital's entry
 	Outdated     = "outdated"      // it replaces something that is not current
 	NotSupported = "not_supported" // access_revoke: not designed yet
+	NotHospital  = "not_hospital"  // locked for a partner, or for no listed hospital
 )
 
 // Decision is the answer for one entry.
@@ -111,6 +112,21 @@ func Decide(ctx context.Context, tx *sql.Tx, raw []byte, hash []byte, dir envelo
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Decision{}, err
+	}
+
+	// Only hospitals of the signed list hold an entry's key (issue #51). The
+	// directory answers SigningKey for hospitals only, so a receiver it does
+	// not know is a partner or a stranger. Without this, an access_grant would
+	// put a partner in rule_access and later entries would be locked for it.
+	// A refused grant gives nobody access.
+	for _, r := range e.Receivers() {
+		if _, ok := dir.SigningKey(r); !ok {
+			refused := rejected(NotHospital)
+			if err := d.remember(hash, refused); err != nil {
+				return Decision{}, err
+			}
+			return refused, nil
+		}
 	}
 
 	decision, err := d.decide(e)

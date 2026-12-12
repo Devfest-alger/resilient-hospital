@@ -31,6 +31,51 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/shared/{patient}", s.Staff.Require(staff.ReadClinical, http.HandlerFunc(s.get)))
 	mux.Handle("POST /api/shared/{patient}/entries", s.Staff.Require(staff.ShareFile, http.HandlerFunc(s.share)))
 	mux.Handle("POST /api/shared/{patient}/access", s.Staff.Require(staff.ShareFile, http.HandlerFunc(s.grant)))
+	mux.Handle("GET /api/shared/{patient}/fhir", s.Staff.Require(staff.ReadClinical, http.HandlerFunc(s.export)))
+}
+
+// export gives the patient's shared file as a FHIR R4 bundle (M3-20). The
+// person gives a reason, as for any view, and the export is recorded first.
+func (s *Server) export(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	patient := r.PathValue("patient")
+	p, _ := staff.Signed(ctx)
+	var roles []string
+	for _, x := range p.Roles {
+		roles = append(roles, x.Role)
+	}
+	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
+	if len(reason) > 200 {
+		reason = ""
+	}
+	// Without a reason, the audit records the refusal and says no.
+	if _, err := s.Audit.Append(ctx, audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Patient: patient,
+		Action: "export", Decision: audit.Allowed, Reason: reason}); err != nil {
+		if errors.Is(err, audit.ErrReasonRequired) {
+			s.send(w, http.StatusBadRequest, nil, &failure{"invalid", "reason: required, at most 200 characters"})
+			return
+		}
+		s.fail(w, err)
+		return
+	}
+	file, err := s.fileOf(ctx, patient, false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	all, err := s.Files.Read(ctx, file)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	bundle, err := FHIR(file, all)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/fhir+json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(bundle)
 }
 
 // View is a patient's shared file.
