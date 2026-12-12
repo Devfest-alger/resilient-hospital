@@ -178,6 +178,39 @@ func Sign(raw []byte, name string, key ed25519.PrivateKey) ([]byte, error) {
 	return encode(f)
 }
 
+// Signature is key's signature over the list in raw, to send to the hospital
+// that collects them (#181). It checks nothing: read the list first.
+func Signature(raw []byte, key ed25519.PrivateKey) ([]byte, error) {
+	f, err := decodeFile(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(key) != ed25519.PrivateKeySize {
+		return nil, errors.New("directory: invalid key")
+	}
+	return key.Sign(nil, f.List, &ed25519.Options{Hash: crypto.Hash(0), Context: signContext})
+}
+
+// Countersign adds name's signature to a file meant to follow l, only if it
+// would count: name may sign after l, and the signature checks against name's
+// key in both lists. Anything else is ErrSignatures, and nothing is added.
+func (l *List) Countersign(raw []byte, name string, sig []byte) ([]byte, error) {
+	f, err := decodeFile(raw)
+	if err != nil {
+		return nil, err
+	}
+	next, err := decodeList(f.List)
+	if err != nil {
+		return nil, err
+	}
+	who, _ := Signers(l.content)
+	if !slices.Contains(who, name) || !verifies(l.content, name, f.List, sig) || !verifies(next, name, f.List, sig) {
+		return nil, ErrSignatures
+	}
+	f.Signatures[name] = bytes.Clone(sig)
+	return encode(f)
+}
+
 // Fingerprint identifies what a file says, whoever signed it. People compare it
 // by phone or in person.
 func Fingerprint(raw []byte) (string, error) {

@@ -108,9 +108,48 @@ copy `data/directory.signed`.
 
 ## Admit a new hospital (D)
 
-Before this, one hospital may invite D and give it a guest certificate, so D
-can reach the join door (#180, see [enrolment.md](enrolment.md)). The steps
-below work without it, by hand.
+### Live, through the join door (#181)
+
+Nothing private leaves D's PC; no file is carried by hand.
+
+```sh
+# A's gateway: an invitation (#180)
+./bin/hospital directory invite -config hospital-a.yaml -name D
+# A's authority machine: a guest certificate from D's public Nebula key
+./scripts/enrol.sh guest ~/keys/A/authority host-d.pub D 10.42.4.1 guest-d.crt
+
+# D's PC, on Nebula with its guest certificate (it reaches A's port 7443 only):
+./scripts/enrol.sh authority D ~/keys/D/authority
+./bin/hospital join -name D -via 10.42.1.1:7443 -code <code> -keys ~/keys/D \
+    -ca ~/keys/D/authority/ca.crt -address 10.42.4.1 -range 10.42.4.0/24
+# request 3f… at A: D wants to join … Read this fingerprint to each administrator by phone: 8e0e…
+
+# Each hospital's gateway: read it, compare the fingerprint, approve
+./bin/hospital directory requests -config hospital-b.yaml
+./bin/hospital directory approve  -config hospital-b.yaml -at A -request 3f… -fingerprint 8e0e…
+./bin/hospital directory agreed   -config hospital-b.yaml   # trusted now: version 2, hospitals A, B, C, D
+```
+
+- **The join door** listens on the gateway's Nebula address, port 7443. It
+  reads at most 16 KiB a request and 6 requests a minute. It checks the code
+  before anything else, drafts the next list (the trusted list, one version up,
+  plus D) and uses up the code only if the draft is valid. Only public fields
+  are accepted: any other field is refused.
+- **An approval** fetches the request and signs it only if the fingerprint of
+  the bytes it received is the one the administrator typed, and the draft is
+  exactly the list it trusts plus one hospital: no other member changed, the
+  same rule and founders. The door adds a signature only if it counts, and
+  takes the signer's name from the caller's certificate.
+- **With enough signatures** (2 of 3), the door proposes the list (#179). If the
+  agreement cannot be reached right then, the next approval tries again.
+- **If the trusted list changes first**, the request goes `stale`: D asks again
+  with a new invitation.
+- Every step writes an audit line at the gateway: `join_request`,
+  `join_signature`, `join_approve`, `join_proposed`.
+- Agreed is not applied yet (#172): until then, each node also imports it, and
+  D gets its member certificate after admission.
+
+### By hand
 
 **1. On D's own PC**, D makes its keys and its Nebula authority. Nothing private
 leaves that PC:
