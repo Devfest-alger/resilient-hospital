@@ -55,8 +55,19 @@ access and no usage tracking.
 - **14, emergency access:** tested library, not in the running program.
 - **13, attack 8:** the waiting area runs in the program, but no route
   receives a clinic referral, so the attack runs as a package test.
+- **Law 25-11, 41 bis 3:** reading a patient's file on the screens writes no
+  audit line yet.
 - **8 and 9:** a hospital that was allowed to read keeps what it read; headers
   show who writes to which file, and when.
+
+## Law 25-11 and the crypto order
+
+Each article of law 25-11, and the crypto equipment order of 13 October 2024,
+mapped to these lines, tests and limits: [law-25-11.md](law-25-11.md). Two
+findings:
+- **41 bis 3:** reading a patient's file is not logged yet.
+- **The crypto order:** may require each hospital to deposit its encryption
+  keys with the authority.
 
 ## How to repeat the tests
 
