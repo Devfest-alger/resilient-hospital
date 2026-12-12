@@ -205,6 +205,10 @@ func TestAdmitDByAMajority(t *testing.T) {
 	if out := must(t, "import", "-data", data, "-file", at("again")); !strings.Contains(out, "accepted version 2") {
 		t.Fatalf("import: %s", out)
 	}
+	// #187: the stored list loads again, as at the gateway's next start.
+	if out := must(t, "import", "-data", data, "-file", at("again")); !strings.Contains(out, "accepted version 2") {
+		t.Fatalf("import again: %s", out)
+	}
 	// Adding D again is refused: it is in the list.
 	if _, err := dirCmd(t, "add-member", "-file", trusted, "-member", filepath.Join(pcD, "member.yaml"), "-out", at("third")); err == nil {
 		t.Fatal("D added twice")
