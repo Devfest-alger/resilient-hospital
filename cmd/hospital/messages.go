@@ -26,7 +26,7 @@ func openQueue(c *config.Config, n *node.Node, g *gatewayNetwork, log *slog.Logg
 		DB:    n.DB,
 		Self:  c.Hospital,
 		Audit: n.Audit,
-		Kinds: nil, // notes only, until other kinds of message exist
+		Kinds: nil, // notes, and transfers below
 		Call: func(ctx context.Context, to string, body []byte) ([]byte, error) {
 			address, err := hospitalAddress(g, to)
 			if err != nil {
@@ -42,6 +42,9 @@ func openQueue(c *config.Config, n *node.Node, g *gatewayNetwork, log *slog.Logg
 			return l.Hospitals(), nil
 		},
 		Logger: log,
+	}
+	if g.transfers != nil {
+		q.Kinds = g.transfers.Kinds()
 	}
 	g.peer.Handle("POST "+queue.Path, q.Receive)
 	return q
