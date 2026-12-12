@@ -315,6 +315,9 @@ export const fr = {
   'network.pending.more': 'Signée et gardée ici. Elle ne sera montrée comme accordée qu\'après l\'accord de 2 hôpitaux sur 3.',
   'network.pending.action': 'En attente d\'accord ({count})',
   'network.see': 'Voir',
+
+  // Phones: back from a detail to its list (#146)
+  'pane.back': 'Retour à la liste',
 } as const
 
 export type TextKey = keyof typeof fr

@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: 18px var(--space-8);
+  padding: 18px var(--gutter);
   background: var(--color-bg-surface);
   border-bottom: 2px solid var(--color-text-primary);
 }
@@ -67,4 +67,44 @@
   font-size: 16px;
   font-weight: 500;
   line-height: 20px;
+}
+
+/* Tablet: the fields wrap; the allergy box keeps its place at the end. */
+@media (max-width: 1199px) {
+  /* Each field ends with its rule, so a field that starts a line has no
+     space before it. */
+  .fields {
+    flex-wrap: wrap;
+    gap: var(--space-3) 20px;
+  }
+
+  .field {
+    padding-inline: 0 20px;
+  }
+
+  .wide {
+    flex-basis: 100%;
+  }
+}
+
+/* Phone: the allergy box goes under the fields, full width. */
+@media (max-width: 719px) {
+  .row {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .row > :last-child {
+    width: 100%;
+  }
+
+  .name {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  .field:has(.name) {
+    flex-basis: 100%;
+    border-inline-end: 0;
+  }
 }

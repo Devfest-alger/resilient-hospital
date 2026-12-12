@@ -13,3 +13,11 @@
 .count {
   margin-inline-start: 2px;
 }
+
+/* Phone (#146): a long count ("3 · dernier accord à 14:04") wraps under. */
+@media (max-width: 719px) {
+  .label {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}

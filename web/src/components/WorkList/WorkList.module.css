@@ -2,11 +2,13 @@
   display: flex;
   flex-direction: column;
   width: 100%;
+  container-type: inline-size;
 }
 
 .header,
 .row {
   display: grid;
+  grid-template-columns: var(--columns);
   align-items: start;
   padding-inline-start: var(--space-3);
 }
@@ -117,4 +119,31 @@
 
 .inbox .sub {
   color: var(--color-text-secondary);
+}
+
+/* Cards, when the list is narrower than its columns (#146): no header; the
+   first two cells on one line (state, then time or sender at the end), the
+   others two by two under them. */
+@container (max-width: 599px) {
+  .header {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    height: auto;
+    min-height: var(--size-row-tall);
+    padding-inline-end: var(--space-3);
+  }
+
+  .inbox .row {
+    align-items: start;
+    column-gap: var(--space-3);
+  }
+
+  .cell:nth-child(2) {
+    justify-content: flex-end;
+    text-align: end;
+  }
 }
