@@ -48,6 +48,14 @@ describe('inside a hospital', () => {
     expect(s.packets).toHaveLength(0) // the answers came back too
   })
 
+  it('automatic traffic still sends to a stopped pharmacy: its queue fills', () => {
+    let s = template('pharmacyDown') // the pharmacy stopped, automatic traffic on
+    const pha = id(s, 'A', 'PHA')
+    s = run(s, 120_000, 100)
+    expect(queueFor(s, pha).length).toBeGreaterThan(0)
+    expect(s.received[pha] ?? []).toHaveLength(0) // nothing went in while it was stopped
+  })
+
   it('a cut cable: the sender keeps the request and tries again', () => {
     let s = template('three')
     const pha = id(s, 'A', 'PHA')

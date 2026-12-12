@@ -201,10 +201,14 @@ function deliver(state: SimState, p: Packet, fromQueue: boolean): SimState {
   return s
 }
 
+// Automatic traffic: a running department asks another department of its
+// hospital, running or stopped. A stopped one still gets its requests: they
+// wait in its queue, as in real life where the others do not know it is down.
 function autoTraffic(state: SimState): SimState {
   let s = { ...state, nextAuto: state.time + AUTO_EVERY_MS }
-  const departments = s.nodes.filter((n) => n.kind === 'department' && n.up)
-  const pairs = departments.flatMap((a) => departments.filter((b) => b.hospital === a.hospital && b.id !== a.id).map((b) => [a, b] as const))
+  const departments = s.nodes.filter((n) => n.kind === 'department')
+  const senders = departments.filter((n) => n.up)
+  const pairs = senders.flatMap((a) => departments.filter((b) => b.hospital === a.hospital && b.id !== a.id).map((b) => [a, b] as const))
   if (pairs.length && Math.random() < 0.75) {
     const [a, b] = pairs[Math.floor(Math.random() * pairs.length)]
     s = sendRequest(s, a.id, b.id, Math.random() < 0.2)
