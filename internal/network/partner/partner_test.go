@@ -182,7 +182,7 @@ func newWorld(t *testing.T) *world {
 	w.ledger = newLedger(t, w.list)
 	for _, h := range []string{"A", "B"} {
 		f, err := shared.New(shared.Keys{Hospital: h, Signing: signing(h), Sealing: sealing(t, h), NIN: []byte("invented nin key invented nin key")}, w.ledger,
-			func() (shared.Members, error) { return w.list, nil })
+			func() (shared.Members, error) { return w.list, nil }, n.DB)
 		if err != nil {
 			t.Fatal(err)
 		}
