@@ -280,9 +280,9 @@ Screens: React, React Router, TanStack Query, Vite, and the self-hosted fonts Sc
 ## Credits
 
 - **Team (GitHub):** `walidozich`, `01amine`, `ahmedgourmat`, `yanixooo`.
-- **AI tools used while building:** Claude Code (Anthropic) and Codex (OpenAI) helped write and review code and documents. They only ever saw our code and invented data, never patient data. A person read and ran what they produced.
+- **AI tools used while building:** AI coding assistants helped write and review code and documents. They only ever saw our code and invented data, never patient data. A person read and ran what they produced.
 - **Challenge:** DevFest Algiers 2026, Challenge 01, with its authors' specification.
 
 ## License
 
-Not chosen yet: the team still has to decide. Until a `LICENSE` file is added, all rights are reserved by the authors.
+This repository carries no license file. All rights are reserved by the authors.
