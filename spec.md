@@ -355,9 +355,12 @@ The patient, Amina, 29, is invented.
 
 | Scenario | What happens | What it proves |
 |---|---|---|
-| Normal day | Admission, lab, medicine, ultrasound. A shares a result. B is refused, then gets access through a transfer | Departments and hospitals work together |
-| Cut off | Pharmacy stops, maternity uses its cupboard. A and B lose all links, B scans the paper record. Links return | Work continues, no duplicate, audit survives |
-| Hospital destroyed | A is deleted after printing. B submits the record, C opens the file as backup | One lost hospital loses nothing agreed or printed |
+| Normal day | Admission, lab, medicine, ultrasound at A. B shares a result. C is refused, then gets access through a transfer | Departments and hospitals work together |
+| Cut off | A's pharmacy stops, maternity uses its cupboard. B and C lose all links, C scans B's paper record. Links return | Work continues, no duplicate, audit survives |
+| Hospital destroyed | B is deleted after printing. C submits the record and reads the whole file | One lost hospital loses nothing agreed or printed |
+
+Sharing and transfers run between B and C: at A they are on the gateway, where
+no doctor can sign in yet.
 
 Each run reports what was cut, what worked, what waited and the recovery time.
 
