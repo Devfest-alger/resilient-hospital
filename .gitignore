@@ -15,3 +15,6 @@ pki/
 .DS_Store
 # Demo configurations and fingerprints, made by setup.sh
 demo/*/generated/
+
+# Local assistant instructions
+CLAUDE.md
