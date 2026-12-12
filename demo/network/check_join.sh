@@ -72,7 +72,7 @@ check "B sees D's request, held at A" $?
 ! gw b approve -at A -request "$id" -fingerprint "$(echo "$fp" | tr 0-9a-f 1-9a-f0)" >/dev/null
 check "an approval of another fingerprint is refused" $?
 out=$(gw b approve -at A -request "$id" -fingerprint "$fp")
-echo "$out" | grep -q 'signed by 1 of the 2 needed: B.*state: pending'
+echo "$out" | grep -q 'signed by 1 of the 2 needed: B ' && echo "$out" | grep -q 'state: pending'
 check "B approves: 1 of 3 is not enough" $?
 for h in a b c; do
 	[ "$(gw $h agreed | sed -n 's/.*hospitals //p')" = "A, B, C" ] || no "$h already lists D after 1 of 3"

@@ -169,6 +169,23 @@ func TestDJoinsWithTwoApprovals(t *testing.T) {
 	if w, err = r.approve(w, "C"); err != nil || w.State != Proposed || w.Answer != rules.Accepted || len(r.proposed) != 1 {
 		t.Fatalf("2 of 3: %+v %v", w, err)
 	}
+	// Once agreed, the trusted list includes D: the request still shows
+	// what was counted when it was proposed.
+	file, _ := strings.CutPrefix(string(r.proposed[0]), rules.ListPrefix)
+	next, err := r.base.Update([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	old := r.base
+	r.base = next
+	r.mu.Unlock()
+	if got, _ := r.door.Get(t.Context(), w.ID); got.Need != 2 || strings.Join(got.SignedBy, ",") != "B,C" || strings.Join(got.Signers, ",") != "A,B,C" {
+		t.Fatalf("after agreement: %+v", got)
+	}
+	r.mu.Lock()
+	r.base = old
+	r.mu.Unlock()
 	if _, err := r.approve(w, "A"); !errors.Is(err, ErrClosed) {
 		t.Fatalf("after the proposal: %v", err)
 	}

@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -114,6 +115,8 @@ CREATE TABLE IF NOT EXISTS requests (
 	answer   TEXT NOT NULL DEFAULT '',
 	reason   TEXT NOT NULL DEFAULT '',
 	position INTEGER NOT NULL DEFAULT 0,
+	need     INTEGER NOT NULL DEFAULT 0, -- once proposed: counted then
+	signers  TEXT NOT NULL DEFAULT '',   -- once proposed: who could sign then
 	at       INTEGER NOT NULL
 ) STRICT;`
 
@@ -286,8 +289,10 @@ func (d *Door) List(ctx context.Context) ([]Waiting, error) {
 // Get returns one request, with who signed it so far.
 func (d *Door) Get(ctx context.Context, id string) (Waiting, error) {
 	w := Waiting{ID: id, At: d.hospital}
-	err := d.db.QueryRowContext(ctx, `SELECT name, draft, state, answer, reason, position FROM requests WHERE id = ?`, id).
-		Scan(&w.Name, &w.Draft, &w.State, &w.Answer, &w.Reason, &w.Position)
+	var need int
+	var signers string
+	err := d.db.QueryRowContext(ctx, `SELECT name, draft, state, answer, reason, position, need, signers FROM requests WHERE id = ?`, id).
+		Scan(&w.Name, &w.Draft, &w.State, &w.Answer, &w.Reason, &w.Position, &need, &signers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrUnknown
 	}
@@ -299,7 +304,12 @@ func (d *Door) Get(ctx context.Context, id string) (Waiting, error) {
 		m := c.Members[len(c.Members)-1]
 		w.Address, w.Range = m.Address.String(), m.Range.String()
 	}
-	if base, err := d.Base(ctx); err == nil {
+	if w.State == Proposed {
+		// Counted against the list trusted when it was proposed: the
+		// trusted list now may be this one.
+		_, w.SignedBy, _ = directory.Inspect(w.Draft)
+		w.Need, w.Signers = need, strings.Split(signers, ",")
+	} else if base, err := d.Base(ctx); err == nil {
 		w.Signers, w.Need = directory.Signers(base.Content())
 		w.SignedBy, _, _ = base.Signed(w.Draft)
 	}
@@ -356,8 +366,9 @@ func (d *Door) Sign(ctx context.Context, id, signer string, sig []byte) (Waiting
 		d.Audit(ctx, "join_proposed", "denied", fmt.Sprintf("join of %s: not agreed yet (%v), will try again at the next signature or approval", w.Name, err))
 		return d.Get(ctx, id)
 	}
-	if _, err := d.db.ExecContext(ctx, `UPDATE requests SET state = ?, answer = ?, reason = ?, position = ? WHERE id = ?`,
-		Proposed, decision.Answer, decision.Reason, position, id); err != nil {
+	who, _ := directory.Signers(base.Content())
+	if _, err := d.db.ExecContext(ctx, `UPDATE requests SET state = ?, answer = ?, reason = ?, position = ?, need = ?, signers = ? WHERE id = ?`,
+		Proposed, decision.Answer, decision.Reason, position, need, strings.Join(who, ","), id); err != nil {
 		return w, err
 	}
 	result := "allowed"
