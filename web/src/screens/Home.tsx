@@ -3,12 +3,14 @@ import { useSession } from '../session/SessionProvider'
 import { InboxScreen } from './inbox/InboxScreen'
 import { LabDetail } from './inbox/LabDetail'
 import { PharmacyDetail } from './inbox/PharmacyDetail'
+import { NetworkScreen } from './network/NetworkScreen'
 import { MaternityWorkList } from './work-list/MaternityWorkList'
 import styles from './Home.module.css'
 
 // "#/": each post opens on its own work. Care departments see what they sent
 // (S2a, S2d in Arabic); the pharmacy and the laboratory what they receive
-// (S2c, S2b). Other departments get their screens in their issues.
+// (S2c, S2b); the gateway the network (S9). Other departments get their
+// screens in their issues.
 export function Home() {
   const { t } = useLanguage()
   const { person } = useSession()
@@ -26,5 +28,6 @@ export function Home() {
   if (department === 'laboratory') {
     return <InboxScreen department="laboratory" hint="lab.hint" detail={(r) => <LabDetail key={r.id} request={r} />} />
   }
+  if (department === 'gateway') return <NetworkScreen />
   return <p className={styles.soon}>{t('home.soon')}</p>
 }
