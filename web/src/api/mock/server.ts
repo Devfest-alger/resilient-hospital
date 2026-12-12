@@ -22,14 +22,18 @@ function signedIn() {
 }
 
 // feed/status.go: every sibling of this node. Reachability lives in the
-// node's memory; "last heard" is kept in the cursors table.
-function departments(self: Department): SiblingState[] {
+// node's memory; "last heard" is kept in the cursors table. In the mock the
+// machine is whoever signs in: before that, nothing is shown as down, so a
+// banner never claims a department "came back" because someone signed in.
+// The care departments lose the pharmacy; the gateway loses the other
+// hospitals instead (api/mock/network.ts), as on S9.
+function departments(self: Department | null): SiblingState[] {
   const all: Department[] = ['gateway', 'admission', 'maternity', 'laboratory', 'pharmacy', 'radiology', 'surgery']
   return all
     .filter((name) => name !== self)
     .map((name) => {
       const cursor = db.cursors.find((c) => c.sibling === name)
-      const down = name === DOWN
+      const down = self !== null && self !== 'gateway' && name === DOWN
       return {
         name,
         reachable: !down,
@@ -55,7 +59,7 @@ export async function mockReply<T>(method: string, path: string, body?: unknown)
     return ok('ok')
   }
   // Like the node: the banner's data needs no session.
-  if (route === 'GET /api/departments/status') return ok(departments(person?.roles[0]?.department ?? 'maternity'))
+  if (route === 'GET /api/departments/status') return ok(departments(person?.roles[0]?.department ?? null))
   if (!person) return fail('signed_out', 'sign in first')
   switch (route) {
     case 'GET /api/session':

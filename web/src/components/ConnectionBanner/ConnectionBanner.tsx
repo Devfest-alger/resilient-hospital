@@ -15,7 +15,7 @@ type Props = {
   action?: { label: string; onClick: () => void }
 }
 
-const icons = { department: offline, gateway: offline, nosave: error, back: online }
+const icons = { department: offline, gateway: offline, hospitals: offline, nosave: error, back: online }
 
 export function ConnectionBanner({ state, onAcknowledge, body, action }: Props) {
   const { t } = useLanguage()
@@ -43,9 +43,16 @@ export function ConnectionBanner({ state, onAcknowledge, body, action }: Props) 
           <span>{title}</span>
           <bdi>{when}</bdi>
         </p>
-        <p>{body ?? t(`banner.${state.kind}.body`)}</p>
+        <p>
+          {body ??
+            (state.kind === 'hospitals' && state.lastAgreed
+              ? t('banner.hospitals.body_agreed', { time: formatTime(state.lastAgreed) })
+              : t(`banner.${state.kind}.body`))}
+        </p>
       </div>
-      {state.kind === 'department' && action && <Button onClick={action.onClick}>{action.label}</Button>}
+      {(state.kind === 'department' || state.kind === 'hospitals') && action && (
+        <Button onClick={action.onClick}>{action.label}</Button>
+      )}
       {state.kind === 'back' && (
         <Button kind="secondary" onClick={onAcknowledge}>
           {t('banner.back.action')}

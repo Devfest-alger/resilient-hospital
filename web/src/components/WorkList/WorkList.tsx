@@ -5,6 +5,9 @@ import styles from './WorkList.module.css'
 // columns, rows of 64 px; Default, Hover, Selected (a 4 px bar on the
 // starting side). Mirrors by itself in Arabic.
 //
+// The "inbox" variant (Figma "Inbox row" 133:1125) has no header, rows
+// centred, 20 px between cells: incoming requests at the pharmacy and lab.
+//
 // Keyboard: the list is one tab stop. Up and Down (Home, End) move the
 // selection; the selected row keeps the focus ring.
 export interface Column<T> {
@@ -22,9 +25,10 @@ type Props<T> = {
   selected: string | null
   onSelect: (key: string) => void
   empty: string
+  variant?: 'worklist' | 'inbox'
 }
 
-export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, empty }: Props<T>) {
+export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, empty, variant = 'worklist' }: Props<T>) {
   const list = useRef<HTMLDivElement>(null)
   const template = { gridTemplateColumns: columns.map((c) => c.width).join(' ') }
   const keys = rows.map(rowKey)
@@ -45,12 +49,14 @@ export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, 
   }
 
   return (
-    <div className={styles.table}>
-      <div className={`overline ${styles.header}`} style={template} aria-hidden="true">
-        {columns.map((c) => (
-          <span key={c.key}>{c.title}</span>
-        ))}
-      </div>
+    <div className={variant === 'inbox' ? styles.inbox : styles.table}>
+      {variant === 'worklist' && (
+        <div className={`overline ${styles.header}`} style={template} aria-hidden="true">
+          {columns.map((c) => (
+            <span key={c.key}>{c.title}</span>
+          ))}
+        </div>
+      )}
       {rows.length === 0 ? (
         <p className={styles.empty}>{empty}</p>
       ) : (

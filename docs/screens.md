@@ -300,6 +300,11 @@ From the S12–S18 drafts, not yet raised on #84:
 10. No route to dismiss a possible duplicate, so "Ne pas lier" only hides it on the screen.
 11. Surgery room states have no component of their own: S17 reuses Bed status with other words.
 
+From S9 (#87), mocked in `api/network.ts` until the node answers them:
+
+12. Agreement status (#39): who votes, the leader, the last agreed entry and its time, whether this post is up to date.
+13. Requests still waiting for each department, as "n en attente" on S9: the node knows from its acks but has no route for it.
+
 ## 11. Tests
 
 - **Vitest:** request status mapping, banner state, `call()` error handling, dates in both languages.

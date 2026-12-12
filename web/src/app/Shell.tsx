@@ -26,7 +26,8 @@ function personLabel(person: Person, t: (key: TextKey, params?: Record<string, s
 export function Shell() {
   const { t, language } = useLanguage()
   const { person, status } = useSession()
-  const banner = useConnectionBanner()
+  // Only the gateway talks to the other hospitals: only it says they are cut.
+  const banner = useConnectionBanner(person?.roles[0]?.department === 'gateway')
   const [action, setAction] = useState<BannerAction | null>(null)
   if (!person) return null
   const node = getNodeInfo(person, language)
