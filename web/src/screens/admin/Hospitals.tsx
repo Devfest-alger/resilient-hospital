@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
-import { approveRequest, inviteHospital, listHospitals, refuseRequest, type Invitation, type JoinRequest } from '../../api/hospitals'
+import { approveRequest, HOSPITAL_LIST_KEY, inviteHospital, listHospitals, refuseRequest, type Invitation, type JoinRequest } from '../../api/hospitals'
 import { Button } from '../../components/Button/Button'
 import { Field } from '../../components/Field/Field'
 import { SectionLabel } from '../../components/SectionLabel/SectionLabel'
@@ -25,7 +25,7 @@ import styles from './Admin.module.css'
 export function Hospitals() {
   const { t } = useLanguage()
   const client = useQueryClient()
-  const view = useQuery({ queryKey: ['hospitals'], queryFn: listHospitals, refetchInterval: 10_000 })
+  const view = useQuery({ queryKey: HOSPITAL_LIST_KEY, queryFn: listHospitals, refetchInterval: 10_000 })
   const [name, setName] = useState('')
   const [tried, setTried] = useState(false)
   const [invitation, setInvitation] = useState<(Invitation & { minutes: number }) | null>(null)
@@ -36,7 +36,7 @@ export function Hospitals() {
   const requests = data?.requests ?? []
   const key = (r: JoinRequest) => `${r.at}/${r.id}`
   const request = requests.find((r) => key(r) === selected) ?? null
-  const done = () => client.invalidateQueries({ queryKey: ['hospitals'] })
+  const done = () => client.invalidateQueries({ queryKey: HOSPITAL_LIST_KEY })
 
   const invite = useMutation({ mutationFn: (n: string) => inviteHospital(n), onSuccess: (i) => setInvitation({ ...i, minutes: minutesLeft(i.expires, new Date()) }) })
   const approve = useMutation({ mutationFn: approveRequest, onSuccess: done })

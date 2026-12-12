@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditLine } from '../../api/audit'
 import { filterAudit } from './audit'
+import { HOSPITAL_LIST_KEY } from '../../api/hospitals'
 import { groupFingerprint, HOSPITAL_NAME, matchesSpoken, minutesLeft } from './hospitals'
 import { initials, STAFF_ID } from './staff'
 
@@ -63,5 +64,11 @@ describe('#182 new hospitals', () => {
     const now = new Date('2026-12-12T10:00:00Z')
     expect(minutesLeft(now.getTime() / 1000 + 30 * 60, now)).toBe(30)
     expect(minutesLeft(now.getTime() / 1000 - 60, now)).toBe(0)
+  })
+})
+
+describe('the hospital list cache', () => {
+  it('does not share the key of the network status, which has another shape', () => {
+    expect(HOSPITAL_LIST_KEY).not.toEqual(['hospitals'])
   })
 })

@@ -33,6 +33,9 @@ export interface Invitation {
   expires: number // Unix seconds
 }
 
+// Its own cache key: ['hospitals'] holds the network status, another shape (getHospitals).
+export const HOSPITAL_LIST_KEY = ['hospital-list']
+
 export const listHospitals = (): Promise<HospitalsView> => call<HospitalsView>('GET', '/api/hospitals')
 
 export const inviteHospital = (name: string): Promise<Invitation> => call<Invitation>('POST', '/api/hospitals/invitations', { name })
