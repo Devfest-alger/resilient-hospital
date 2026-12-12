@@ -45,6 +45,9 @@ line 15 "Audit: shared checkpoints" network/agree 'TestAuditCheckpoint|TestAudit
 line 16 "Backup" backup 'TestRestoreRefusesAnotherKey|TestRestoreRefusesTamperedFile|TestRestoreRefusesForgedArchives|TestKeysAreStrict|TestRestoreNeverWritesOverData'
 line 17 "Partner access" network/partner 'TestAGrantCoversOneKindOfWork|TestAPartnerIsRefusedAnyOtherPatient|TestAPartnerResultWaitsForAPerson|TestAForgedPartnerResultIsRefused|TestAuditFailureStopsPartnerActions'
 line 18 "Test page (demo only)" testpage 'TestReceivedTextIsNeverHTML|TestTheSwitchOnlyWithDemo|TestAnotherSiteCannotAct|TestOnlyKnownHostNames'
+line L "Law 25-11, 41 bis 3: the log" audit 'TestDeniedAttemptIsRecorded|TestProgramCannotEditOrDelete|TestViewWithoutReasonIsRefusedAndRecorded|TestCompareNamesAnEditedLine'
+line L "Law 25-11, 41 bis 3: refusals logged" network/shared 'TestRefusedReadIsAudited'
+line L "Law 25-11, 3: NIN code (weak pseudonymisation)" network/shared 'TestARefusedEntryDoesNotTakeANIN'
 
 scan=$(go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... 2>&1 | tail -1)
 case "$scan" in "No vulnerabilities found.") echo "ok   21 libraries: $scan" ;; *) echo "FAIL 21 libraries: $scan"; failed=1 ;; esac
@@ -53,7 +56,7 @@ rows+=("| 21 | Open-source libraries | $day | $scan | \`govulncheck ./...\` |")
 	echo "# Security audit: test results"
 	echo
 	echo "Made by \`./demo/audit/tests.sh\` on $day, Go $(go env GOVERSION | sed 's/go//'), $(uname -s)."
-	echo "Line numbers are those of [security-audit.md](security-audit.md). The attacks on the running"
+	echo "Line numbers are those of [security-audit.md](security-audit.md); L is [law-25-11.md](law-25-11.md). The attacks on the running"
 	echo "hospitals are in [attacks-results.md](attacks-results.md)."
 	echo
 	echo "| Line | Control | Date | Result | Tests |"
