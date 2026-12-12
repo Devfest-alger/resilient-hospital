@@ -740,6 +740,10 @@ func (s *Service) requestRoutes(mux *http.ServeMux) {
 			s.deny(w, r, p, staff.ReadIdentity)
 			return
 		}
+		if err := s.viewed(r, got.Patient, "request "+got.ID); err != nil {
+			s.fail(w, err)
+			return
+		}
 		answer(w, got)
 	})))
 	for _, a := range []Action{Accept, Decline, Step, Done} {

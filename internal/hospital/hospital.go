@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/audit"
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
@@ -178,10 +180,58 @@ func (s *Service) fail(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusForbidden, "no_access", "Your role does not allow this here.")
 	case errors.Is(err, ErrInvalid):
 		refuse(w, http.StatusBadRequest, "invalid", err.Error())
+	case errors.Is(err, errNotRecorded):
+		refuse(w, http.StatusServiceUnavailable, "not_recorded", "This read could not be written to the audit, so nothing is shown.")
 	default:
 		s.logger.Error("hospital", "err", err)
 		refuse(w, http.StatusInternalServerError, "error", "Something went wrong.")
 	}
+}
+
+// ReasonHeader carries the reason a person gives for reading a patient's
+// data. Without it, the reason is their care role (law 25-11, art. 41 bis 3).
+const ReasonHeader = "X-Access-Reason"
+
+// errNotRecorded: the read could not be written to the audit, so it is
+// refused (deny by default).
+var errNotRecorded = errors.New("the read could not be recorded")
+
+// Reason is why a person reads a patient's data: what they typed in
+// ReasonHeader, or else their care role. Control characters are refused, so a
+// typed reason cannot forge an audit line's layout.
+func Reason(r *http.Request, p staff.Person) (string, error) {
+	typed := strings.TrimSpace(r.Header.Get(ReasonHeader))
+	if typed != "" {
+		if len(typed) > 200 || strings.ContainsFunc(typed, unicode.IsControl) {
+			return "", fmt.Errorf("%w: %s: at most 200 characters, one line", ErrInvalid, ReasonHeader)
+		}
+		return typed, nil
+	}
+	var roles []string
+	for _, role := range p.Roles {
+		roles = append(roles, role.Role+" in "+role.Department)
+	}
+	return "care: " + strings.Join(roles, ", "), nil
+}
+
+// viewed writes one audit line for a read of a patient's data, before the
+// data is sent. An error means: send nothing.
+func (s *Service) viewed(r *http.Request, patient, what string) error {
+	p, _ := staff.Signed(r.Context())
+	reason, err := Reason(r, p)
+	if err != nil {
+		return err
+	}
+	var roles []string
+	for _, role := range p.Roles {
+		roles = append(roles, role.Role)
+	}
+	if _, err := s.audit.Append(r.Context(), audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Patient: patient,
+		Action: "view", Decision: audit.Allowed, Reason: what + " (" + reason + ")"}); err != nil {
+		s.logger.Error("cannot record a read", "err", err)
+		return errNotRecorded
+	}
+	return nil
 }
 
 // deny refuses, and records the refusal as Require does.
