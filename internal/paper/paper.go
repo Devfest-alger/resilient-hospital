@@ -29,6 +29,15 @@ var (
 
 // Text is what the QR code holds for an entry.
 func Text(entry []byte) (string, error) {
+	text, err := full(entry)
+	if err == nil && len(text) > MaxText {
+		return "", ErrTooLarge
+	}
+	return text, err
+}
+
+// full is the code's text, whatever its length.
+func full(entry []byte) (string, error) {
 	if len(entry) == 0 || len(entry) > MaxEntry {
 		return "", ErrTooLarge
 	}
@@ -38,11 +47,7 @@ func Text(entry []byte) (string, error) {
 	if err := w.Close(); err != nil {
 		return "", err
 	}
-	text := Prefix + Encode(packed.Bytes())
-	if len(text) > MaxText {
-		return "", ErrTooLarge
-	}
-	return text, nil
+	return Prefix + Encode(packed.Bytes()), nil
 }
 
 // Read returns the entry a scanned code holds. Who signed it, and whether it
@@ -51,6 +56,10 @@ func Read(text string) ([]byte, error) {
 	if len(text) > MaxText {
 		return nil, ErrTooLarge
 	}
+	return read(text)
+}
+
+func read(text string) ([]byte, error) {
 	body, ok := strings.CutPrefix(text, Prefix)
 	if !ok {
 		return nil, ErrNotOurs

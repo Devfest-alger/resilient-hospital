@@ -14,6 +14,7 @@ import { PatientPage } from '../screens/patients/PatientPage'
 import { SharedFile } from '../screens/shared/SharedFile'
 import { Stock } from '../screens/stock/Stock'
 import { TransferForm } from '../screens/transfers/TransferForm'
+import { ScanPaper } from '../screens/transfers/ScanPaper'
 import { Transfers } from '../screens/transfers/Transfers'
 import { SignIn } from '../screens/sign-in/SignIn'
 import { SessionProvider, useSession } from '../session/SessionProvider'
@@ -46,6 +47,7 @@ const router = createHashRouter([
       { path: 'hospitals', element: <Hospitals /> }, // #182
       // #45: transfers between hospitals, and the evacuation form n°03.
       { path: 'transfers', element: <Transfers /> },
+      { path: 'paper', element: <ScanPaper /> }, // #46
       { path: 'transfers/out/:id/form', element: <TransferForm /> },
     ],
   },

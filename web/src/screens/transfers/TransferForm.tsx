@@ -6,8 +6,10 @@ import { getNodeInfo } from '../../api/node'
 import { getCare, getPatient } from '../../api/patients'
 import { listRequests } from '../../api/requests'
 import { getSharedFile } from '../../api/shared'
+import { getPaper } from '../../api/paper'
 import { getTransfer } from '../../api/transfers'
 import { Button } from '../../components/Button/Button'
+import { QrCode } from '../../components/QrCode/QrCode'
 import { ageOf, formatNin } from '../../i18n/patient'
 import { useSession } from '../../session/SessionProvider'
 import { formatDate } from '../patients/patients'
@@ -59,6 +61,9 @@ export function TransferForm() {
   const care = useQuery({ queryKey: ['care', patientId], queryFn: () => getCare(patientId), enabled: !!patientId })
   const shared = useQuery({ queryKey: ['shared', patientId], queryFn: () => getSharedFile(patientId), enabled: !!patientId })
   const requests = useQuery({ queryKey: ['requests', 'out'], queryFn: () => listRequests('out') })
+  const state = transfer.data?.state
+  const printed = state === 'confirmed' || state === 'arrived' || state === 'to_check'
+  const paper = useQuery({ queryKey: ['paper', id], queryFn: () => getPaper(id), enabled: printed, retry: false })
 
   if (transfer.isError) return <p className={styles.missing}>Transfert introuvable · التحويل غير موجود</p>
   if (!transfer.data || !patient.data) return null
@@ -237,7 +242,46 @@ export function TransferForm() {
           <div className={styles.sign} />
         </div>
       </section>
+      {paper.data && <PaperCodes printed={paper.data} />}
       <footer className={styles.footer}>Données inventées pour la démonstration · بيانات وهمية للعرض</footer>
     </article>
+  )
+}
+
+const what = {
+  access_grant: ['Accès au dossier partagé', 'الإذن بالاطلاع على الملف المشترك'],
+  transfer: ['Transfert', 'التحويل'],
+} as const
+
+// #46: the signed entries, as QR codes, two to a page, each at least 7 cm.
+// With the network dead they travel with the patient: the receiving hospital
+// scans them all, the access first, and submits them when it can.
+function PaperCodes({ printed }: { printed: { what: 'access_grant' | 'transfer'; codes: string[] }[] }) {
+  const all = printed.flatMap((e, k) => e.codes.map((c, i) => ({ c, label: `${k + 1}. ${what[e.what][0]} · ${i + 1}/${e.codes.length}`, ar: what[e.what][1] })))
+  const pages: (typeof all)[] = []
+  for (let i = 0; i < all.length; i += 2) pages.push(all.slice(i, i + 2))
+  return (
+    <section className={styles.codes} aria-label="Codes à scanner · رموز للمسح">
+      <h2>Codes à scanner si le réseau est coupé · رموز للمسح عند انقطاع الشبكة</h2>
+      <p>
+        Scanner tous les codes à l’hôpital d’accueil, écran « Fiche papier ». Signés par cet hôpital : un code modifié est refusé.
+        <br />
+        <span dir="rtl">تمسح كل الرموز في المستشفى المستقبل، شاشة «البطاقة الورقية». موقعة من هذا المستشفى: يرفض كل رمز معدل.</span>
+      </p>
+      {pages.map((page, p) => (
+        <div key={p} className={styles.codePage}>
+          {page.map(({ c, label, ar }) => (
+            <figure key={c} className={styles.code}>
+              <QrCode text={c} label={label} className={styles.qr} />
+              <figcaption>
+                {label} · <span dir="rtl">{ar}</span>
+                <br />
+                <span className="data">{c.slice(0, 9)}</span>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      ))}
+    </section>
   )
 }
