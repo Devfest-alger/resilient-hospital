@@ -2,6 +2,7 @@ package directory
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"testing"
 )
 
@@ -133,4 +134,33 @@ func TestALaboratoryNeitherSignsNorCounts(t *testing.T) {
 		t.Fatalf("with a laboratory: %v, %d needed", who, need)
 	}
 	refuse(t, l, signed(t, with(l.content, 3, "D"), "A", "L1"), ErrSignatures)
+}
+
+// #187: a list that admitted D with 2 of 3 loads again, and a fresh node
+// takes it with its fingerprint. One signature, or a bad one, still fails.
+func TestAnAdmissionLoadsAgain(t *testing.T) {
+	l := majorityList(t)
+	got := update(t, l, signed(t, with(l.content, 2, "D"), "A", "C"))
+	if _, err := Load(got.File()); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if _, err := Found(got.File(), fingerprint(t, got.File())); err != nil {
+		t.Fatalf("Found: %v", err)
+	}
+	one := signed(t, with(l.content, 2, "D"), "A")
+	if _, err := Load(one); !errors.Is(err, ErrSignatures) {
+		t.Fatalf("one signature loaded: %v", err)
+	}
+	raw, err := New(with(l.content, 2, "D"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = signWith(t, signWith(t, raw, "A", signKey("A")), "B", signKey("not B"))
+	if _, err := Load(raw); !errors.Is(err, ErrSignatures) {
+		t.Fatalf("a bad signature loaded: %v", err)
+	}
+	// Without the rule, only founders may sign, as before.
+	if _, err := Load(signed(t, with(content(1), 1, "D"), "A", "D")); !errors.Is(err, ErrSignatures) {
+		t.Fatalf("D signed a founders' list: %v", err)
+	}
 }

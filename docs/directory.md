@@ -32,6 +32,11 @@ flowchart TD
   sign it:** each signature must check against the signer's key in both lists.
   The others replace its key.
 - One unexpected or invalid signature refuses the whole file.
+- **A stored list, or a first list checked by its fingerprint, is checked
+  alone:** at least two valid signatures by signers it allows. It cannot be
+  checked against its own majority: the list that admits D was signed by 2 of
+  the 3 hospitals before D, which is not a majority of 4 (#187). Trust came
+  from the previous list or from the person who checked the fingerprint.
 
 ## Start a network
 

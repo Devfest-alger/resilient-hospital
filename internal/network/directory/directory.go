@@ -216,6 +216,12 @@ func Found(raw []byte, fingerprint string) (*List, error) {
 
 // Load reads the file a node accepted earlier. Never use it for a file that
 // came from elsewhere: use Found or Update.
+//
+// It checks what a list can show alone: at least two signatures, each by a
+// signer the list allows, valid under the list's own keys. It cannot check
+// the full count: under the majority rule, a list that admits D was signed by
+// a majority of the hospitals before D, fewer than a majority after (#187).
+// Trust came from Update, or from a person checking the fingerprint.
 func Load(raw []byte) (*List, error) {
 	f, err := decodeFile(raw)
 	if err != nil {
@@ -225,8 +231,14 @@ func Load(raw []byte) (*List, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSignatures(f, c); err != nil {
-		return nil, err
+	who, _ := Signers(c)
+	if len(f.Signatures) < needed {
+		return nil, ErrSignatures
+	}
+	for name, sig := range f.Signatures {
+		if !slices.Contains(who, name) || !verifies(c, name, f.List, sig) {
+			return nil, ErrSignatures
+		}
 	}
 	return &List{c, bytes.Clone(raw), f.List}, nil
 }
