@@ -1,4 +1,3 @@
-<!-- BEFORE SUBMISSION: confirm #45 #46 #114 #115 #124 #171 #172 #173 #174 are closed and match this text. -->
 # Resilient Hospital (Wasl / وصل)
 
 DevFest Algiers 2026, Challenge 01. A hospital system whose departments keep working when the network fails, and whose hospitals share a patient's file without any central server.
