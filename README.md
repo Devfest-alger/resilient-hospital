@@ -45,6 +45,10 @@ Our answer has three rules:
 
 All data is invented. The demo runs on Podman and on the demo server.
 
+![Maternity work list while the pharmacy is unreachable: the urgent request says "Not received. Call them.", and the other requests keep moving](docs/images/maternity-worklist.png)
+
+*The maternity work list at hospital A while the pharmacy is unreachable (screens in French and Arabic, invented data). Work goes on, the waiting request is kept, and the screen says plainly that it was not received and whom to call.*
+
 ## Architecture
 
 ### The whole system
