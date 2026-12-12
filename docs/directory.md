@@ -144,9 +144,30 @@ many signatures are there and who may still sign:
 # signed by 1 of the 2 needed: A ... may still sign: B, C
 ```
 
-**4. Once accepted, every hospital imports it.** Carrying it to every hospital
-by the agreement is #179; Nebula and Raft taking D in, without a restart, is
-#172.
+**4. Once `check` says accepted, one gateway proposes it to the agreement**
+(#179):
+
+```sh
+./bin/hospital directory propose -config hospital-a.yaml -file next.signed
+# signed list version 2: agreed at position 41, accepted
+```
+
+Every hospital decides on it at the same position, with the same answer:
+
+| Answer | When |
+|---|---|
+| accepted | It follows the last agreed list: enough signatures by that list's rule, a newer version |
+| rejected, `bad_signature` | Too few signatures, or one that is not allowed (a newcomer signing its own admission) |
+| rejected, `outdated` | The same list or an older version |
+| rejected, `malformed` | Not a signed list |
+
+The first list entry follows the list each hospital trusted then; after that,
+each follows the last agreed one. The same list twice changes nothing. Each
+proposal writes a line to the gateway's audit (`directory_propose`, with the
+answer).
+
+Agreed is not applied yet: each node still uses its imported list for keys,
+Nebula and Raft until #172. Until then, also `import` the list on each node.
 
 ## Not done yet
 
