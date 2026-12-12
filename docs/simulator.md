@@ -2,7 +2,8 @@
 
 Synthetic demo data only. This API controls local Podman containers and can
 permanently remove a demo hospital's containers and named data volumes.
-It has no frontend. It does not change clinical permissions or agreement rules.
+It does not change clinical permissions or agreement rules. Its screen is the
+Live tab of `story/` (#121), served beside the API: see "The screen" below.
 
 ```mermaid
 flowchart LR
@@ -156,3 +157,44 @@ agreed-entry hashes, not transport inbox IDs. These need a live demo run before
 mid-write guarantee and complete audit-line stream remain unavailable. No real
 Podman command, demo startup, production build or destructive action was run
 as part of this test evidence.
+
+## The screen (#121)
+
+The simulation app in `story/` has a **Live** tab that shows this API: the
+map from `GET /api/setup`, kept up to date by `GET /api/events`, and buttons
+that call the actions above. The simulator serves the built app at `/` when its
+configuration names it:
+
+```yaml
+page: ../../story/dist   # build it first: cd story && npm run build
+```
+
+```sh
+make up
+cd story && npm run build && cd ..
+go run ./cmd/simulator -config demo/simulator/simulator.yaml
+# then open http://127.0.0.1:18900/?view=live
+```
+
+The page and the API share one origin, so nothing in the checks above
+changes. The page has a strict content-security policy (its own files only,
+no inline script, no framing); folders are never listed, and `/api` stays the
+API's. Without `page:` the simulator serves the API alone, as before.
+
+In development, `npm run dev` in `story/` forwards `/api` to the simulator
+(`WASL_SIMULATOR`, default `http://127.0.0.1:18900`), dropping the browser's
+`Origin` header so the simulator sees a same-origin request.
+
+| On the map | From |
+|---|---|
+| Machine up or down | `node` events (the container's state) |
+| A department's cable cut | `department` events: its gateway cannot reach it while it runs |
+| Link between hospitals red | `reachability` events, either direction |
+| "↻ n" beside a gateway | `queue` events: messages waiting in its outbox |
+| "★ Meneur", "en retard de n" | `leader` and `agreement` events (positions in the shared record) |
+| Timeline, with filters | every event; received text is shown as text, never as markup |
+
+Not given by the simulator yet, and shown as such: the requests waiting for a
+stopped department (its queue shows "File · ?"), and patients with where their
+records are.
+
