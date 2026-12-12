@@ -179,6 +179,7 @@ flowchart TB
   checkpoint and the check names the line. Lines written after the last
   checkpoint can still be cut, and only the gateway's audit is covered, not the
   departments' (`docs/audit-checkpoints.md`).
+- **Simulation controller (#120):** `cmd/simulator`, demo only (`demo: true` required), a loopback HTTP API plus server-sent events. It acts only on names read from the demo compose files, through podman argument arrays, and logs every action with its UTC time to `demo/simulator/generated/actions.jsonl` for the report (#123). Not yet run against live Podman: delay needs `iproute2` in the perimeter image.
 - **Courier bundle (#111):** a bundle of sealed entries signed by the sending
   hospital, to carry on a device that cannot read or change it. On arrival, in
   this order: size, signature by a hospital in the signed list, expiry, replay,
