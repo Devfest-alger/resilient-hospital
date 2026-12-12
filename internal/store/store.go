@@ -430,4 +430,80 @@ CREATE TABLE shared_files (
 	file_id TEXT NOT NULL UNIQUE
 ) STRICT;
 `,
+	// 12: shared entries waiting for the other hospitals (issue #42), sealed
+	// and signed when a person pressed share. Sent in order; a sent one keeps
+	// its answer, as history: nothing is deleted.
+	`
+CREATE TABLE shared_queue (
+	seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+	entry_id   TEXT NOT NULL UNIQUE,
+	file_id    TEXT NOT NULL,
+	sealed     BLOB NOT NULL,
+	queued_at  INTEGER NOT NULL,
+	tries      INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '',
+	sent_at    INTEGER,
+	position   INTEGER,
+	answer     TEXT,
+	reason     TEXT
+) STRICT;
+CREATE INDEX shared_queue_waiting ON shared_queue (seq) WHERE sent_at IS NULL;
+CREATE TRIGGER shared_queue_keep BEFORE DELETE ON shared_queue
+	BEGIN SELECT RAISE(ABORT, 'shared entries are never deleted'); END;
+`,
+	// 13: the courier outbox (issue #112). Bundles for a hospital that cannot
+	// be reached, kept until it signs a receipt, and on the receiving side the
+	// bundles taken in, so a replay is refused after a restart too. Additive:
+	// new tables only.
+	`
+CREATE TABLE courier_bundles (
+	bundle_id    TEXT PRIMARY KEY,
+	destination  TEXT NOT NULL,
+	created_at   INTEGER NOT NULL, -- Unix seconds
+	expires_at   INTEGER NOT NULL, -- Unix seconds
+	state        TEXT NOT NULL CHECK (state IN ('waiting', 'in_transit', 'delivered')),
+	bundle       BLOB,             -- the signed bundle; removed only once delivered
+	sha256       BLOB NOT NULL,    -- of the signed bundle: the receipt names it
+	delivered_at INTEGER NOT NULL DEFAULT 0,
+	CHECK ((state = 'delivered') = (bundle IS NULL))
+) STRICT;
+CREATE INDEX courier_bundles_destination ON courier_bundles (destination, state);
+
+-- The outbox messages (migration 10) each bundle carries.
+CREATE TABLE courier_messages (
+	bundle_id  TEXT NOT NULL REFERENCES courier_bundles (bundle_id),
+	message_id TEXT NOT NULL,
+	PRIMARY KEY (bundle_id, message_id)
+) STRICT;
+CREATE INDEX courier_messages_message ON courier_messages (message_id);
+
+-- Files written on a device, removed when the bundle's receipt comes back.
+CREATE TABLE courier_copies (
+	bundle_id TEXT NOT NULL REFERENCES courier_bundles (bundle_id),
+	path      TEXT NOT NULL UNIQUE,
+	PRIMARY KEY (bundle_id, path)
+) STRICT;
+
+-- Receiving side: the two halves of a message too large for one entry.
+CREATE TABLE courier_parts (
+	sender     TEXT NOT NULL,
+	message_id TEXT NOT NULL,
+	part       INTEGER NOT NULL CHECK (part BETWEEN 0 AND 1),
+	content    BLOB NOT NULL,
+	PRIMARY KEY (sender, message_id, part)
+) STRICT;
+
+-- Receiving side: bundles taken in, by sender and ID, until they expire,
+-- with the exact bytes' SHA-256 and the receipt signed for them, so a device
+-- that lost the receipt gets the same one back.
+CREATE TABLE courier_seen (
+	sender    TEXT NOT NULL,
+	bundle_id TEXT NOT NULL,
+	expires   INTEGER NOT NULL, -- Unix seconds
+	sha256    BLOB,
+	receipt   BLOB,
+	PRIMARY KEY (sender, bundle_id)
+) STRICT;
+CREATE INDEX courier_seen_sha256 ON courier_seen (sha256);
+`,
 }

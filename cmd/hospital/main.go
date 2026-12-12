@@ -7,6 +7,7 @@
 //	hospital peer send ...       write to another hospital; it waits while that one is down
 //	hospital peer messages ...   what this hospital sent and received
 //	hospital peers ...           which hospitals can be reached, and messages waiting
+//	hospital courier ...         bundles for hospitals that are cut off, and their receipts
 //	hospital agree ...           see what the hospitals agreed on
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain, and its agreed checkpoint
@@ -51,6 +52,8 @@ func main() {
 		err = runPeer(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "peers" {
 		err = runPeers(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "courier" {
+		err = runCourier(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "agree" {
 		err = runAgree(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "https" {
@@ -194,6 +197,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		messages := openQueue(cfg, n, peers, logger)
 		wg.Go(func() { messages.Run(ctx) })
 		wg.Go(func() { network.Run(ctx) })
+		// Messages for a hospital that stays cut off are also copied into
+		// courier bundles (#112).
+		outbox := openOutbox(cfg, n, peers, network, logger)
+		wg.Go(func() { outbox.Run(ctx) })
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

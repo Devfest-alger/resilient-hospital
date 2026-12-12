@@ -12,12 +12,14 @@ const Version = 1
 
 const maxReplaces = 64
 
-// entryTypes holds every kind of entry about a patient file.
+// entryTypes holds every kind of entry about a patient file, and "message":
+// a message between hospitals (#8) sealed to travel in a courier bundle
+// (#112), which never goes into a patient file.
 var entryTypes = map[string]bool{
 	"summary": true, "lab": true, "imaging": true, "care_event": true,
 	"transfer": true, "remark": true, "access_request": true,
 	"access_grant": true, "access_revoke": true, "file_link": true, "file_unlink": true,
-	"audit_checkpoint": true,
+	"audit_checkpoint": true, "message": true,
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)

@@ -118,6 +118,8 @@ once: see [docs/messages.md](docs/messages.md).
 checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
 on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
 
+Courier outbox (#112): messages for a hospital that stays cut off are copied into signed bundles that a device carries (`hospital courier export/receive/confirm`). The destination's signed receipt removes the bundle: see [docs/courier-outbox.md](docs/courier-outbox.md).
+
 A courier bundle is a set of sealed entries signed by the sending hospital, which
 a device can carry without reading or changing it. On arrival it is checked and
 held for a person: see [docs/courier.md](docs/courier.md).

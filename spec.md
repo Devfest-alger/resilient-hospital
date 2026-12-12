@@ -179,6 +179,7 @@ flowchart TB
   checkpoint and the check names the line. Lines written after the last
   checkpoint can still be cut, and only the gateway's audit is covered, not the
   departments' (`docs/audit-checkpoints.md`).
+- **Courier outbox (#112):** while #9 shows a hospital unreachable, its waiting messages are copied every 30 s into bundles that expire after 7 days. The destination signs a receipt under its own label, binding sender, destination, bundle ID and the bundle's SHA-256. A valid receipt, audited first, deletes the bundle and its device copies and marks the messages delivered. Seen is kept in the database (migration 13), so a restart no longer forgets it. Status: waiting, in transit, delivered, expired (`docs/courier-outbox.md`).
 - **Courier bundle (#111):** a bundle of sealed entries signed by the sending
   hospital, to carry on a device that cannot read or change it. On arrival, in
   this order: size, signature by a hospital in the signed list, expiry, replay,
