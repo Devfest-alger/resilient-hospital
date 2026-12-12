@@ -57,7 +57,7 @@ visible to this local operator.
 | GET | `/api/demo` | `{"demo": true}`, the configuration's demo flag, for the scenario runner (#122) |
 | GET | `/api/actions` | Latest 10000 logged actions |
 | GET | `/api/events` | SSE, no JSON wrapper |
-| GET | `/api/check/duplicates` | Agreement hashes, duplicates and equality among responding gateways; a missing gateway makes equality false |
+| GET | `/api/check/duplicates` | Agreement hashes, duplicates and equality among responding gateways; a missing gateway makes equality false. Each gateway's `missing` counts entries another responding gateway holds and it does not (#123) |
 | POST | `/api/hospitals/{h}/stop` | No body |
 | POST | `/api/hospitals/{h}/start` | No body |
 | POST | `/api/hospitals/{h}/delete` | `{"confirm":"A"}` repeats selected hospital |

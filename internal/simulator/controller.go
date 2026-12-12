@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -550,9 +551,12 @@ type DuplicateReport struct {
 
 // AgreedList is what one gateway holds.
 type AgreedList struct {
-	Entries    int    `json:"entries"`
-	Duplicates int    `json:"duplicates"`
-	Error      string `json:"error,omitempty"`
+	Entries    int `json:"entries"`
+	Duplicates int `json:"duplicates"`
+	// Missing counts the distinct entries another answering gateway holds
+	// and this one does not: entries lost here, for the report (#123).
+	Missing int    `json:"missing"`
+	Error   string `json:"error,omitempty"`
 }
 
 // Duplicates reads every gateway's agreed list ("hospital agree list").
@@ -560,6 +564,7 @@ func (c *Controller) Duplicates(ctx context.Context) (DuplicateReport, error) {
 	r := DuplicateReport{Hospitals: map[string]AgreedList{}, Same: true}
 	var first []string
 	answered := 0
+	held := map[string]map[string]bool{} // hospital: the hashes it holds
 	for _, name := range c.Topo.Names() {
 		h := c.Topo.Hospitals[name]
 		gw, ok := h.Nodes[config.Gateway]
@@ -587,6 +592,7 @@ func (c *Controller) Duplicates(ctx context.Context) (DuplicateReport, error) {
 			seen[f[1]] = true
 			hashes = append(hashes, f[1])
 		}
+		held[name] = seen
 		r.Hospitals[name] = l
 		r.Duplicates += l.Duplicates
 		if answered > 0 && !slices.Equal(first, hashes) {
@@ -599,6 +605,15 @@ func (c *Controller) Duplicates(ctx context.Context) (DuplicateReport, error) {
 	}
 	if answered == 0 {
 		return r, errors.New("no gateway answered")
+	}
+	all := map[string]bool{}
+	for _, seen := range held {
+		maps.Copy(all, seen)
+	}
+	for name, seen := range held {
+		l := r.Hospitals[name]
+		l.Missing = len(all) - len(seen)
+		r.Hospitals[name] = l
 	}
 	return r, nil
 }
