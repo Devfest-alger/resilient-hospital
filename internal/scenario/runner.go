@@ -75,6 +75,9 @@ type Result struct {
 	Step     int
 	StepName string
 	Err      error
+	// Record is what the run saw, for the report (#123); nil when it did
+	// not get to its first step.
+	Record *Record
 }
 
 func (r Result) String() string {
@@ -115,12 +118,18 @@ func (r *Runner) Run(ctx context.Context, f *File) Result {
 		return res
 	}
 	defer ru.events.close()
+	rec := ru.begin(ctx)
+	res.Record = rec
+	defer ru.finish(ctx, rec)
 	all := append(append([]Step{}, f.Steps...), f.Expect...)
 	for i, s := range all {
 		start := time.Now()
 		sctx, scancel := context.WithTimeout(ctx, s.within)
 		err := ru.step(sctx, s)
 		scancel()
+		if s.Do != "" && s.Do != "wait" {
+			rec.Actions = append(rec.Actions, SentAction{Step: i + 1, Do: s.Do, Hospital: ru.leaderOr(s.Hospital), Error: errText(err)})
+		}
 		if err != nil && errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("did not finish within %v: %w", s.within, err)
 		}
@@ -441,14 +450,15 @@ func printable(s string) string {
 	return s
 }
 
-// event is one frame of the simulator's stream.
-type event struct {
-	Type     string `json:"type"`
-	Hospital string `json:"hospital"`
-	Node     string `json:"node"`
-	Peer     string `json:"peer"`
-	State    string `json:"state"`
-	Value    string `json:"value"`
+// Event is one frame of the simulator's stream, as the run records it.
+type Event struct {
+	Time     time.Time `json:"time"`
+	Type     string    `json:"type"`
+	Hospital string    `json:"hospital"`
+	Node     string    `json:"node"`
+	Peer     string    `json:"peer"`
+	State    string    `json:"state"`
+	Value    string    `json:"value"`
 }
 
 func eventKey(typ, hospital, node, peer string) string {
@@ -459,10 +469,14 @@ func eventKey(typ, hospital, node, peer string) string {
 // then its live changes.
 type stream struct {
 	mu     sync.Mutex
-	last   map[string]event
+	last   map[string]Event
 	notify chan struct{} // closed on the next change
 	err    error
 	stop   func()
+	// timeline is every frame received, oldest first, for the report
+	// (#123); at most maxTimeline, then dropped counts the rest.
+	timeline []Event
+	dropped  int
 }
 
 func (r *Runner) open(ctx context.Context) (*stream, error) {
@@ -482,7 +496,7 @@ func (r *Runner) open(ctx context.Context) (*stream, error) {
 		cancel()
 		return nil, fmt.Errorf("event stream: %d", resp.StatusCode)
 	}
-	s := &stream{last: map[string]event{}, notify: make(chan struct{}), stop: cancel}
+	s := &stream{last: map[string]Event{}, notify: make(chan struct{}), stop: cancel}
 	go func() {
 		defer resp.Body.Close()
 		sc := bufio.NewScanner(resp.Body)
@@ -492,7 +506,7 @@ func (r *Runner) open(ctx context.Context) (*stream, error) {
 			if !ok {
 				continue
 			}
-			var e event
+			var e Event
 			if json.Unmarshal([]byte(line), &e) != nil {
 				continue
 			}
@@ -507,10 +521,15 @@ func (r *Runner) open(ctx context.Context) (*stream, error) {
 	return s, nil
 }
 
-func (s *stream) put(e event) {
+func (s *stream) put(e Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.last[eventKey(e.Type, e.Hospital, e.Node, e.Peer)] = e
+	if len(s.timeline) < maxTimeline {
+		s.timeline = append(s.timeline, e)
+	} else {
+		s.dropped++
+	}
 	close(s.notify)
 	s.notify = make(chan struct{})
 }
@@ -522,11 +541,11 @@ func (s *stream) changed() <-chan struct{} {
 }
 
 // latest is the last event for key. A closed stream knows nothing current.
-func (s *stream) latest(key string) (event, bool) {
+func (s *stream) latest(key string) (Event, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
-		return event{}, false
+		return Event{}, false
 	}
 	e, ok := s.last[key]
 	return e, ok

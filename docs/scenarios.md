@@ -26,6 +26,9 @@ go run ./cmd/scenario -name hospital-outage
 go run ./cmd/scenario -all          # the one that deletes a hospital runs last
 ```
 
+Add `-report <folder>` to save each run's resilience report as Markdown and
+JSON (`docs/resilience-report.md`).
+
 Exit status: 0 when every scenario run passed, 1 when one failed or is
 blocked, 2 when the runner could not start (bad name, bad file, bad address).
 A failure prints `FAIL <scenario> at step <n> "<step name>": <what was last seen>`.
