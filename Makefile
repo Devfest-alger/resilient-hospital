@@ -1,4 +1,4 @@
-.PHONY: build test web up down check stop-b start-b reset demo-core attacks scenario scenarios
+.PHONY: amina-normal amina-cut amina-destroyed build test web up down check stop-b start-b reset demo-core attacks scenario scenarios
 
 # The three hospitals. Paths in the second file start from the first's folder.
 COMPOSE = podman compose -f demo/hospital-a/compose.yaml -f demo/network/compose.yaml
@@ -51,3 +51,13 @@ scenario:
 
 scenarios:
 	go run ./cmd/scenario -all
+
+# The three scenarios with Amina (#48). Each resets the demo first.
+amina-normal:
+	./demo/amina/normal-day.sh
+
+amina-cut:
+	./demo/amina/cut-off.sh
+
+amina-destroyed:
+	./demo/amina/destroyed.sh
