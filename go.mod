@@ -3,6 +3,7 @@ module github.com/Devfest-alger/resilient-hospital
 go 1.27.5
 
 require (
+	filippo.io/age v1.4.0
 	github.com/cedar-policy/cedar-go v1.9.4
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/hashicorp/go-hclog v1.6.3
@@ -17,6 +18,7 @@ require (
 )
 
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/boltdb/bolt v1.3.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect

@@ -78,6 +78,10 @@ for H in A B C; do
 	hospital directory nebula-ca -data "/w/data-$H" >"generated/$H/trusted.crt"
 done
 
+# The key of the NIN code (#41): one for all three, secret to them. Invented,
+# for the demo only, and kept in the git-ignored generated/ folder.
+[ -s generated/nin.key ] || head -c 32 /dev/urandom | base64 >generated/nin.key
+
 # Each gateway gets its own hospital's key and the signed list, in its volume.
 for H in A B C; do
 	h=$(echo "$H" | tr ABC abc)
@@ -90,7 +94,9 @@ for H in A B C; do
 		chown 65532:65532 /data /data/hospital.key /data/incoming.signed"
 	podman run --rm -v "$volume:/var/lib/hospital" "$IMAGE" directory import \
 		-data /var/lib/hospital -file /var/lib/hospital/incoming.signed -fingerprint "$fp" >/dev/null
-	echo "key: /var/lib/hospital/hospital.key" >"generated/$h-network.yaml"
+	printf 'key: /var/lib/hospital/hospital.key\nnin_key: %s\n' "$(cat generated/nin.key)" >"generated/$h-network.yaml"
+	# The test page (#24), with its switch: this is the demo only.
+	printf 'test_page: 0.0.0.0:8090\ntest_page_side: [http://127.0.0.1:8081, http://127.0.0.1:8082, http://127.0.0.1:8083]\ndemo: true\n' >>"generated/$h-network.yaml"
 done
 # A's departments are on other machines: they reach the gateway inside A only.
 echo "departments_listen: 10.89.45.250:8443" >>generated/a-network.yaml

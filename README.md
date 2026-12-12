@@ -40,6 +40,7 @@ Needs Podman with `podman compose`, `make`, `bash` and `curl`: see
 [SETUP.md](SETUP.md).
 
 ```sh
+make reset     # erase only demo data and keys, then start again
 make up        # builds, makes throwaway keys, starts A, B and C, checks them
 make stop-b    # hospital B disappears; A and C go on
 make start-b
@@ -106,6 +107,46 @@ podman exec hospitals-a-gateway /hospital peer hello -config /etc/hospital/confi
 
 The hospitals agree on one list of entries over this port:
 see [docs/agreement.md](docs/agreement.md).
+A patient's shared file is built on it, sealed so only the hospitals with
+access read it: see [docs/shared-file.md](docs/shared-file.md). Check it on the
+demo with `./demo/network/check_shared.sh`.
+
+To watch the three hospitals talk, and cut one with a switch, open the test
+page at http://127.0.0.1:8081/side.html after `make up`:
+see [docs/test-page.md](docs/test-page.md).
+
+### Core 1 demo
+
+One command plays the whole Core 1 story: start, exchange a message, stop B,
+send while it is down, restart B, then stop a lighthouse. It needs Podman,
+bash and curl, like `make up`:
+
+```sh
+make demo-core
+```
+
+Follow it live at http://127.0.0.1:8081/side.html. It ends with "everything
+passed" or names what failed, and writes a report with measured times to
+`demo/network/generated/core1-report.md`. A report of one run:
+[docs/core1-report.md](docs/core1-report.md).
+
+A message to a hospital that is down waits in the outbox, then arrives exactly
+once: see [docs/messages.md](docs/messages.md).
+
+`hospital audit check -config <file>` also compares the audit with the last
+checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
+on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
+
+A courier bundle is a set of sealed entries signed by the sending hospital, which
+a device can carry without reading or changing it. On arrival it is checked and
+held for a person: see [docs/courier.md](docs/courier.md).
+
+`hospital peers -config <gateway.yaml>` and `GET /api/network/status` show each
+other hospital as reachable or last seen, with the messages waiting for it. The
+gateway checks every 10 seconds, and the route needs a signed-in account.
+
+How much one hospital may ask of another, the size of a message and how a received
+note is shown: see [docs/limits.md](docs/limits.md).
 
 The configuration's `network` file, on a gateway:
 
@@ -139,6 +180,10 @@ program, from the same machine, gets in. The attacker is
   fingerprint in the other nodes' `siblings`.
 - The gateway keeps a copy of every event. A department machine that lost its
   disk starts again with the same key and recovers its events from the gateway.
+
+Encrypted online backups and restore to an empty data folder are described in
+[SETUP.md](SETUP.md#backup-and-restore). Each node is backed up separately.
+A restored node gets a new feed identity before it resumes replication.
 
 ## Patients
 

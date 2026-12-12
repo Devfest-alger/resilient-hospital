@@ -7,8 +7,9 @@
 // triggers do not stop someone who owns the database file, which is why the
 // chain exists.
 //
-// Known gap: lines removed from the very end leave a valid chain. Another
-// hospital must keep the head fingerprint (specification M0-06) to find that.
+// Lines removed from the very end, or a whole chain written again with new
+// fingerprints, leave a valid chain. Compare finds them against a checkpoint
+// the other hospitals agreed on (specification M0-06), up to that checkpoint.
 package audit
 
 import (
@@ -224,12 +225,38 @@ func (e *BreakError) Error() string { return fmt.Sprintf("audit: line %d: %s", e
 // Check walks the whole chain. It returns how many lines it checked and the
 // fingerprint of the last one, or a *BreakError naming the first bad line.
 func (l *Log) Check(ctx context.Context) (n int64, head [sha256.Size]byte, err error) {
+	n, head, _, err = l.walk(ctx, 0)
+	return n, head, err
+}
+
+// Compare checks the chain, then that its line number lines still has the
+// fingerprint a checkpoint recorded. A *BreakError names the first bad line,
+// the first missing one, or the checkpoint's line when the lines up to it were
+// all written again. Lines after the checkpoint are only checked as a chain.
+func (l *Log) Compare(ctx context.Context, lines int64, fingerprint [sha256.Size]byte) (n int64, head [sha256.Size]byte, err error) {
+	if lines < 1 {
+		return 0, head, fmt.Errorf("%w: a checkpoint covers at least one line", ErrInvalid)
+	}
+	n, head, at, err := l.walk(ctx, lines)
+	switch {
+	case err != nil:
+		return n, head, err
+	case n < lines:
+		return n, head, &BreakError{n + 1, fmt.Sprintf("missing: the agreed checkpoint covers %d lines, only %d are here", lines, n)}
+	case at != fingerprint:
+		return n, head, &BreakError{lines, fmt.Sprintf("lines 1 to %d differ from the agreed checkpoint: the audit was written again", lines)}
+	}
+	return n, head, nil
+}
+
+// walk checks the whole chain, and also returns the fingerprint of line at.
+func (l *Log) walk(ctx context.Context, at int64) (n int64, head, atHash [sha256.Size]byte, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	rows, err := l.db.QueryContext(ctx,
 		`SELECT seq, at, who, role, patient, action, decision, reason, recipients, prev, hash FROM audit_log ORDER BY rowid`)
 	if err != nil {
-		return 0, head, err
+		return 0, head, atHash, err
 	}
 	defer rows.Close()
 
@@ -241,25 +268,28 @@ func (l *Log) Check(ctx context.Context) (n int64, head [sha256.Size]byte, err e
 		var prevB, hashB []byte
 		if err := rows.Scan(&line.Seq, &line.At, &line.Who, &line.Role, &line.Patient, &line.Action,
 			&line.Decision, &line.Reason, &recips, &prevB, &hashB); err != nil {
-			return n, head, &BreakError{want, "cannot be read"}
+			return n, head, atHash, &BreakError{want, "cannot be read"}
 		}
 		if line.Seq != want {
-			return n, head, &BreakError{want, fmt.Sprintf("expected line %d but found %d: a line was removed or moved", want, line.Seq)}
+			return n, head, atHash, &BreakError{want, fmt.Sprintf("expected line %d but found %d: a line was removed or moved", want, line.Seq)}
 		}
 		if json.Unmarshal([]byte(recips), &line.Recipients) != nil || len(prevB) != sha256.Size || len(hashB) != sha256.Size {
-			return n, head, &BreakError{line.Seq, "stored fields are damaged"}
+			return n, head, atHash, &BreakError{line.Seq, "stored fields are damaged"}
 		}
 		copy(line.Prev[:], prevB)
 		copy(line.Hash[:], hashB)
 		if line.Prev != prev {
-			return n, head, &BreakError{line.Seq, "does not follow the line before it"}
+			return n, head, atHash, &BreakError{line.Seq, "does not follow the line before it"}
 		}
 		if line.fingerprint() != line.Hash {
-			return n, head, &BreakError{line.Seq, "content does not match its fingerprint: the line was changed"}
+			return n, head, atHash, &BreakError{line.Seq, "content does not match its fingerprint: the line was changed"}
 		}
 		prev, head = line.Hash, line.Hash
+		if line.Seq == at {
+			atHash = line.Hash
+		}
 		want++
 		n++
 	}
-	return n, head, rows.Err()
+	return n, head, atHash, rows.Err()
 }

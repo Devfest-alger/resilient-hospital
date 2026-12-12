@@ -132,8 +132,13 @@ func open(ctx context.Context, cfg *config.Config, logger *slog.Logger, opt Opti
 }
 
 // API returns the screens' routes this node serves.
-func (n *Node) API() http.Handler {
+// extra adds routes that need more than the node: the shared file, on a
+// gateway that talks to other hospitals.
+func (n *Node) API(extra ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
+	for _, add := range extra {
+		add(mux)
+	}
 	mux.Handle("GET /api/departments/status", n.Status.Handler())
 	n.Staff.Routes(mux)
 	n.Hospital.Routes(mux)

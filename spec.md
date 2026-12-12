@@ -3,15 +3,14 @@
 **Event:** DevFest Algiers 2026, Challenge 01
 **Date:** 2026-12-11
 **Status:** Draft, for team review. Nothing here is `Confirmed`.
-**Updated:** 2026-12-11, to say what is built (#103).
+**Updated:** 2026-12-11, to say what is built (#103, #21, #116).
 
 This page says what we build and why. Detailed acceptance criteria stay in
 [hospital-specifications](https://github.com/Devfest-alger/hospital-specifications),
-cited here by story ID (`M1-09`, `M4-05`). Where the specs still say something
-older, the decisions of
-[issue #1](https://github.com/Devfest-alger/resilient-hospital/issues/1) win
-until [issue #25](https://github.com/Devfest-alger/resilient-hospital/issues/25)
-updates them.
+cited here by story ID (`M1-09`, `M4-05`). The specs record the decisions of
+[issue #1](https://github.com/Devfest-alger/resilient-hospital/issues/1) since
+[issue #25](https://github.com/Devfest-alger/resilient-hospital/issues/25)
+was merged on 2026-12-11. Where the two still differ, section 12 says where.
 
 ## Project Facts
 
@@ -134,6 +133,10 @@ flowchart TB
 - Departments pull each other's numbered event feeds directly. No message
   broker. A restarted department asks "what came after 41?".
 - The gateway holds the hospital's keys and speaks to other hospitals.
+- Backup (#47): an online backup is encrypted for a public key, so the machine
+  that makes it cannot open it. A restore writes only databases and public
+  files, checks each against its fingerprint, and never replaces data that is
+  there. A restored node starts a new feed identity (`SETUP.md`).
 - Screens use port 8080, node to node traffic uses 8443 with mutual TLS.
   Screens are served over HTTPS (#16). A hospital has one certificate authority
   for its screens, kept off the nodes, and each node has its own certificate and
@@ -165,6 +168,39 @@ flowchart TB
   entry's key is locked with HPKE for each receiving hospital, and the header is
   tied to every lock. The author's hospital signs all of it. Shared files get
   random numbers (`docs/message-size.md`).
+- **Messages (#8):** a message to another hospital is saved in the gateway's
+  outbox with the change that caused it, then sent in order, once per
+  receiver. A hospital that is down is tried again after 1, 2, 4 seconds, up to
+  30 s apart. The receiver stores each message once, by sender and ID, and
+  names the sender from the key, never from the message (`docs/messages.md`).
+- **Audit checkpoints (#52):** each gateway agrees on the line count and last
+  fingerprint of its own audit every 10 minutes, as an ordinary entry that the
+  other two store but cannot read. A rewritten audit differs from its last
+  checkpoint and the check names the line. Lines written after the last
+  checkpoint can still be cut, and only the gateway's audit is covered, not the
+  departments' (`docs/audit-checkpoints.md`).
+- **Courier bundle (#111):** a bundle of sealed entries signed by the sending
+  hospital, to carry on a device that cannot read or change it. On arrival, in
+  this order: size, signature by a hospital in the signed list, expiry, replay,
+  each entry, then the waiting area, where a person must still accept it. The
+  sender hears one generic "rejected"; the reason goes to the local audit only.
+  Seen bundle IDs are kept in memory, so a restart forgets them until the
+  bundle expires (`docs/courier.md`). Transport and device enrolment are #112
+  and #114.
+- **Network status (#9):** each gateway asks the other hospitals every 10 seconds
+  and keeps the answers in memory. A hospital is reachable when its last check
+  succeeded, not longer ago than 30 s. `hospital peers` and
+  `GET /api/network/status` show it with the messages waiting, for a signed-in
+  account only.
+- **Limits on what one hospital can ask (#21):** one hospital may make 3600
+  requests an hour to another's peer port, counted by the name its key has in
+  the signed list. Above that it gets "429 Too Many Requests" with the wait,
+  and the refusal is logged once a minute with how many were refused. A message
+  refused this way is not lost: its sender tries again. Messages are limited to
+  64 KB, and the receiver stops reading at that limit, so a huge message does
+  not use its memory. Raft connections have their own limits: 16 open at once
+  and 600 new ones an hour per hospital (#116). Received text is kept as it
+  came and shown quoted, never as markup (`docs/limits.md`).
 - **Keys (#20):** each hospital makes a new sealing key every week and announces
   it with its own signature. A sender locks only for a key whose announcement
   holds. A key is destroyed 44 days after it is made (14 days announced, then
@@ -324,13 +360,15 @@ Each run reports what was cut, what worked, what waited and the recovery time.
 
 | Target | Value |
 |---|---|
-| Stopped hospital shown as unreachable (#9) | within 30 s |
+| Stopped hospital shown as unreachable (#9) | within 30 s. Built: checked every 10 s, seen within about 15 s in the test |
 | Message visible on the other hospital (#24) | within 5 s |
 | Department feed polling | every 1 s, backing off to 15 s |
 | Entry content | at most 64 KB |
 | Paper record before base45 | at most 1,100 bytes |
 | QR scan from folded paper | at least 9 of 10 |
 | Duplicates and lost messages after recovery | 0 |
+| Requests one hospital may make to another | 3600 an hour (#21). A working hospital made at most 3 an hour in the demo |
+| Raft connections one hospital may hold | 16 open at once, 600 new an hour (#116). In the demo at most 2 at once and 26 in 12 minutes |
 | New leader after the leader stops | about 2 s in the tests, 6 to 10 s in the demo, stopping the containers included (#39) |
 
 To measure during the event: memory and disk per node, catch-up time, entry
@@ -353,8 +391,8 @@ scan (#44) on the first day.
 **Closed is not always running.** These are tested libraries that the running
 program does not call yet: permission checks (#13), emergency access (#17),
 holding incoming records (#14), key rotation (#20), padding and random file
-numbers (#23). They wait for the queue (#8), the acceptance rules (#40) and the
-shared file (#41).
+numbers (#23). They wait for the acceptance rules (#40) and the shared file
+(#41). The queue (#8) and the request limit (#21) already run in the gateway.
 
 ## 11. Limits we say out loud
 
@@ -373,6 +411,12 @@ shared file (#41).
   three voters. A fourth hospital cannot vote yet.
 - Until #40, any of the three can add any bytes, up to 128 KB, to the agreed
   list.
+- The limits on requests and connections are counted in memory and start again
+  when the gateway restarts. A hacked voter can still send Raft messages, such
+  as vote requests, on the connections it is allowed: Raft's own rules decide
+  them. Known, not fixed.
+- Any screen that shows a received message must show it as text. The program
+  never turns a note into markup.
 - A stolen sealing key opens only what was locked for it, in the two weeks it
   was announced. A record already read is not locked again.
 - A record's size shows within three sizes, and who talks to whom shows. No
@@ -394,7 +438,7 @@ shared file (#41).
 |---|---|---|---|
 | 2 | How a record is locked | HPKE locks each entry's key for each receiver. XChaCha20-Poly1305 locks the content. Both come from the Go libraries, not our own code | #11, `internal/envelope` |
 | 5 | Permission rules | Cedar, as the issue said, with the rules in `internal/access/rules.cedar` and a schema checked by the tests. Any Cedar error means denied. The proposal was plain Go rules: issue #13 chose Cedar instead | #13, `internal/access` |
-| 6 | Exchange model | In part. One replicated log (#39) carries entries that are each locked per receiver (#11). The queue (#8) only carries them until they are proposed. A key per patient file is still to build | #39, #11, #41 |
+| 6 | Exchange model | In part. One replicated log (#39) carries entries that are each locked per receiver (#11). The queue (#8) is built: it carries messages between hospitals until they arrive. What goes into the log is still to build (#40, #41), and so is a key per patient file | #39, #11, #41 |
 
 ### Not yet checked
 
