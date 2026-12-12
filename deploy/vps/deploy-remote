@@ -1,0 +1,24 @@
+#!/bin/bash
+# Runs on the VPS as the deploy user's forced SSH command (#133). It reads a
+# gzipped tar of the repository on standard input, puts it in place and starts
+# the demo. Installed once by hand at /opt/apps/resilient-hospital/bin/; the
+# deploy key can run nothing else.
+set -euo pipefail
+umask 077
+APP=/opt/apps/resilient-hospital
+exec 9>"$APP/deploy.lock"
+flock -n 9 || { echo "a deploy is already running" >&2; exit 1; }
+
+new=$(mktemp -d "$APP/incoming.XXXXXX")
+trap 'rm -rf "$new"' EXIT
+head -c 300000000 | tar -xz -C "$new" --no-same-owner
+[ -x "$new/demo/up.sh" ] || { echo "not the repository" >&2; exit 1; }
+
+# Keys, accounts and other generated files stay from one deploy to the next.
+sudo rsync -a --delete --exclude generated/ "$new"/ "$APP/src"/
+sudo install -m 755 "$APP/src/deploy/vps/podman" "$APP/bin/podman"
+sudo install -m 644 "$APP/src/deploy/vps/compose.vps.yaml" "$APP/bin/compose.vps.yaml"
+
+cd "$APP/src"
+sudo env PATH="$APP/bin:$PATH" VPS_COMPOSE="$APP/bin/compose.vps.yaml" ./demo/up.sh
+echo "deployed $(cat "$APP/src/.commit" 2>/dev/null || echo unknown)"

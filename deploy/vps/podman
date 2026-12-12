@@ -1,0 +1,51 @@
+#!/bin/sh
+# Lets the demo scripts, written for Podman, run on the VPS's Docker (#133).
+# Only the few Podman commands the demo uses differ from Docker's.
+set -eu
+case "${1:-} ${2:-}" in
+"image exists") shift 2; exec docker image inspect "$@" >/dev/null 2>&1 ;;
+"volume exists") shift 2; exec docker volume inspect "$@" >/dev/null 2>&1 ;;
+"volume create")
+	# Rootless Podman gives a new volume to the user inside the container.
+	# Rootful Docker gives it to root, so the program (user 65532) could not
+	# write its keys there. Hand it over, as Podman would.
+	shift 2
+	docker volume create "$@"
+	for v in "$@"; do
+		docker run --rm --network none -v "$v:/v" docker.io/library/golang:1.27.5-alpine chown 65532:65532 /v
+	done
+	exit 0 ;;
+esac
+if [ "${1:-}" = compose ]; then
+	shift
+	# The demo's own -f files first (they set the project folder), then ours.
+	files=""
+	while [ "${1:-}" = -f ]; do files="$files -f $2"; shift 2; done
+	# The configurations are written by root with mode 600. Rootless Podman
+	# lets the program (user 65532) read them; rootful Docker does not. Give
+	# them to that user, still private.
+	if [ "${1:-}" = up ]; then
+		for f in demo/hospital-a/generated/*.yaml demo/network/generated/*.yaml; do
+			[ -f "$f" ] && chown 65532:65532 "$f"
+		done
+	fi
+	# shellcheck disable=SC2086 # paths have no spaces
+	exec docker compose $files -f "${VPS_COMPOSE:?}" "$@"
+fi
+if [ "${1:-}" = cp ] && [ -f "${2:-}" ]; then
+	# Same: a file copied in must belong to the program's user (65532).
+	tmp=$(mktemp)
+	cp "$2" "$tmp" && chown 65532:65532 "$tmp"
+	docker cp -a "$tmp" "$3"
+	status=$?
+	rm -f "$tmp"
+	exit $status
+fi
+if [ "${1:-}" = build ]; then
+	# Podman reads "Containerfile" by default; Docker wants it named.
+	for last in "$@"; do :; done
+	case " $* " in *" -f "*) ;; *)
+		[ -f "$last/Containerfile" ] && { shift; exec docker build -f "$last/Containerfile" "$@"; } ;;
+	esac
+fi
+exec docker "$@"
