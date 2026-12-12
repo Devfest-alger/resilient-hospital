@@ -30,6 +30,7 @@ const directoryUsage = `usage:
   hospital directory add-member -file <trusted list> -member <member.yaml> -out <file>
   hospital directory sign   -file <file> -key <hospital.key>
   hospital directory check  -trusted <trusted list> -file <file>
+  hospital directory propose -config <gateway.yaml> -file <file>   on a gateway: agree on it with the hospitals
   hospital directory import -data <folder> -file <file> [-fingerprint <hex>]
   hospital directory nebula-ca -data <folder>`
 
@@ -60,6 +61,7 @@ func runDirectory(args []string, out, stderr io.Writer) error {
 	fingerprint := flags.String("fingerprint", "", "checked by a person, for the first list only")
 	memberPath := flags.String("member", "", "YAML: the new member, public keys only")
 	trusted := flags.String("trusted", "", "the list this node trusts now")
+	configPath := flags.String("config", "", "the gateway's configuration file")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -96,6 +98,11 @@ func runDirectory(args []string, out, stderr io.Writer) error {
 			return err
 		}
 		return addMember(*file, *memberPath, *outPath, out)
+	case "propose":
+		if err := need(*configPath, *file); err != nil {
+			return err
+		}
+		return proposeList(*configPath, *file, out, stderr)
 	case "check":
 		if err := need(*trusted, *file); err != nil {
 			return err

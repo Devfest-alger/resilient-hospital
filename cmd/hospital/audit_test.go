@@ -106,6 +106,7 @@ func TestAuditCheckpointCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	auditRoutes(c.Hospital, g, agreement, trail)
+	directoryRoutes(c.Hospital, g, agreement, trail, quiet)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- agreement.Run(ctx) }()
@@ -138,6 +139,28 @@ func TestAuditCheckpointCommand(t *testing.T) {
 		t.Errorf("checkpoint alone: %v", err)
 	}
 
+	// #179: proposing a list alone is not agreed, and the attempt is audited.
+	stored, err := os.ReadFile(filepath.Join(data, storedDirectory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := askPropose(ctx, g, c.Hospital, stored, &out); err == nil || !strings.Contains(out.String(), "signed list version 1: not agreed") {
+		t.Errorf("propose alone: %q %v", out.String(), err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(data, node.AuditFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var action, decision, reason string
+	if err := db.QueryRow(`SELECT action, decision, reason FROM audit_log ORDER BY seq DESC LIMIT 1`).Scan(&action, &decision, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if action != "directory_propose" || decision != audit.Denied || !strings.Contains(reason, "signed list version 1: not agreed") {
+		t.Errorf("audit: %s %s %s", action, decision, reason)
+	}
+
 	// Hospital A, listed, may not ask B about B's audit.
 	_, keyA, err := readSigningKey(filepath.Join(keys, "A.key"))
 	if err != nil {
@@ -146,6 +169,9 @@ func TestAuditCheckpointCommand(t *testing.T) {
 	a, err := peer.New("A", keyA, g.list, quiet)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := a.Call(ctx, "B", g.address, http.MethodPost, proposePath, stored, 4<<10); !errors.As(err, new(*peer.StatusError)) {
+		t.Errorf("propose by another hospital: %v", err)
 	}
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		_, err := a.Call(ctx, "B", g.address, method, "/peer/audit/checkpoint", nil, 4<<10)
