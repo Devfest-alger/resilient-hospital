@@ -3,8 +3,8 @@
 
 DevFest Algiers 2026, Challenge 01. A hospital system whose departments keep working when the network fails, and whose hospitals share a patient's file without any central server.
 
-<!-- ADD BEFORE SUBMISSION: - **Solution document (4 pages):** <link> -->
-<!-- ADD BEFORE SUBMISSION: - **Video (3 to 5 minutes):** <link> -->
+- **Solution document (4 pages):** [in the submission folder](https://drive.google.com/drive/folders/1qRATGwh5IIy8UUUU0rdGEwMkEcZ0ceHA?usp=sharing)
+- **Video (3 to 5 minutes):** [in the submission folder](https://drive.google.com/drive/folders/1qRATGwh5IIy8UUUU0rdGEwMkEcZ0ceHA?usp=sharing)
 - **The brief we answer:** [hospital-specifications](https://github.com/Devfest-alger/hospital-specifications)
 - **Privacy and security audit:** [docs/security-audit.md](docs/security-audit.md)
 - **Live demo (invented data only):** [hospital A](https://a.hospital.158-220-96-3.sslip.io), [B](https://b.hospital.158-220-96-3.sslip.io), [C](https://c.hospital.158-220-96-3.sslip.io). The sign-in accounts are invented and kept on the demo server; ask the team.
@@ -735,4 +735,4 @@ Screens: React, React Router, TanStack Query, Vite, and the self-hosted fonts Sc
 
 ## License
 
-This repository carries no license file. All rights are reserved by the authors.
+[Apache License 2.0](LICENSE). Copyright 2026 the Devfest-alger team. Dependencies keep their own licenses (table above).
