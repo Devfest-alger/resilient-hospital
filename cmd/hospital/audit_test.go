@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/audit"
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
@@ -107,6 +108,12 @@ func TestAuditCheckpointCommand(t *testing.T) {
 	}
 	auditRoutes(c.Hospital, g, agreement, trail)
 	directoryRoutes(c.Hospital, g, agreement, trail, quiet)
+	book, err := openInvitations(data, c.Hospital, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	inviteRoutes(c.Hospital, g, book, trail, quiet)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- agreement.Run(ctx) }()
@@ -161,6 +168,27 @@ func TestAuditCheckpointCommand(t *testing.T) {
 		t.Errorf("audit: %s %s %s", action, decision, reason)
 	}
 
+	// #180: an invitation, audited without its code, redeemed once.
+	out.Reset()
+	if err := askInvite(ctx, g, c.Hospital, "D", &out); err != nil {
+		t.Fatalf("invite: %v", err)
+	}
+	code := strings.Split(out.String(), "\n")[1]
+	if err := db.QueryRow(`SELECT action, decision, reason FROM audit_log ORDER BY seq DESC LIMIT 1`).Scan(&action, &decision, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if action != "invite" || decision != audit.Allowed || !strings.HasPrefix(reason, "invitation for D, until ") || strings.Contains(reason, code) {
+		t.Errorf("audit: %s %s %s", action, decision, reason)
+	}
+	if _, err := book.Use(ctx, code, "D", time.Now()); err != nil {
+		t.Errorf("the code: %v", err)
+	}
+	for _, bad := range []string{"", "D E", "../x", strings.Repeat("d", 65)} {
+		if err := askInvite(ctx, g, c.Hospital, bad, io.Discard); err == nil {
+			t.Errorf("invite %q: made", bad)
+		}
+	}
+
 	// Hospital A, listed, may not ask B about B's audit.
 	_, keyA, err := readSigningKey(filepath.Join(keys, "A.key"))
 	if err != nil {
@@ -169,6 +197,9 @@ func TestAuditCheckpointCommand(t *testing.T) {
 	a, err := peer.New("A", keyA, g.list, quiet)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := a.Call(ctx, "B", g.address, http.MethodPost, invitePath, []byte("D"), 4<<10); !errors.As(err, new(*peer.StatusError)) {
+		t.Errorf("invite by another hospital: %v", err)
 	}
 	if _, err := a.Call(ctx, "B", g.address, http.MethodPost, proposePath, stored, 4<<10); !errors.As(err, new(*peer.StatusError)) {
 		t.Errorf("propose by another hospital: %v", err)

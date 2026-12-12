@@ -42,6 +42,7 @@ done
 hospital() {
 	podman run --rm --network none --user 0 --security-opt label=disable -v "$here/generated:/w" "$IMAGE" "$@"
 }
+. ../../scripts/firewall.sh
 enrol() {
 	# The demo keys are throwaway: drop the warning about drives without permissions.
 	../../scripts/enrol.sh "$@" 2>&1 >/dev/null | { grep -v 'WARNING: others can read' >&2 || true; }
@@ -137,13 +138,7 @@ config() { # hospital, true if lighthouse, other lighthouses
 		echo 'tun: { dev: nebula1 }'
 		echo 'firewall:'
 		echo '  outbound: [{ port: any, proto: any, host: any }]'
-		# Deny by default. Hospitals reach 8443, and may ping. Pharmacies,
-		# laboratories and clinics get their own ports when something listens
-		# on them: until then, nothing. One group per rule: several would mean
-		# "all of them".
-		echo '  inbound:'
-		echo '    - { port: 8443, proto: tcp, group: hospital }'
-		echo '    - { port: any, proto: icmp, group: hospital }'
+		inbound_rules # scripts/firewall.sh
 	} >"generated/$1/config.yml"
 }
 if [ -n "${LIGHTHOUSE:-}" ]; then

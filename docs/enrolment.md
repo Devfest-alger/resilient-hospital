@@ -92,6 +92,43 @@ pki:
   key: host.key
 ```
 
+## Inviting a new hospital, before it is admitted (#180)
+
+Before D is in the list, it can reach nobody. To let it ask to join (#181),
+an administrator of one hospital, here A, invites it:
+
+**1. On A's gateway**, a code for D only, valid 30 minutes, usable once:
+
+```sh
+./bin/hospital directory invite -config hospital-a.yaml -name D
+# invitation for D, valid until 10:42, once:
+# <code>
+# Give it to D in person or by phone, never by email.
+```
+
+The gateway keeps only a hash of the code's secret and marks it used the
+first time. Each invitation writes an audit line (`invite`), never the code.
+An expired code, a used one, or one for another name is refused.
+
+**2. On A's authority machine** (never the gateway), a guest certificate for
+the key D sent:
+
+```sh
+./scripts/enrol.sh guest ~/hospital-keys/A/authority host-d.pub D 10.42.4.1 guest-d.crt
+```
+
+Group `guest`, 48 hours at most (`GUEST_LIFE`, 1h to 48h). `sign` cannot give
+that group. A's Nebula firewall (`scripts/firewall.sh`) lets a guest reach
+**the join door, port 7443, and nothing else**: not 8443, not the screens, not
+ping. Hospitals do not reach the join door.
+
+The invitation alone admits nobody: adding D still needs a majority of the
+hospitals (#178, #179). After admission D gets a member certificate.
+
+**Authorities made before #180 cannot sign guests:** an authority lists the
+groups it may sign, and `guest` was not one of them. In the demo, `make reset`
+makes new ones.
+
 ## A partner laboratory, pharmacy or clinic
 
 It has no authority of its own. The hospital that sponsors it signs it, with an
@@ -129,4 +166,5 @@ before then.
 
 ```sh
 ./scripts/enrol_test.sh    # needs Podman and /dev/net/tun
+./scripts/guest_test.sh    # #180: a guest reaches the join door only
 ```

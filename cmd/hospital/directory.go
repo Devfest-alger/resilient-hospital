@@ -31,6 +31,7 @@ const directoryUsage = `usage:
   hospital directory sign   -file <file> -key <hospital.key>
   hospital directory check  -trusted <trusted list> -file <file>
   hospital directory propose -config <gateway.yaml> -file <file>   on a gateway: agree on it with the hospitals
+  hospital directory invite  -config <gateway.yaml> -name <name>   on a gateway: a code for one new hospital, 30 minutes, once
   hospital directory import -data <folder> -file <file> [-fingerprint <hex>]
   hospital directory nebula-ca -data <folder>`
 
@@ -98,6 +99,11 @@ func runDirectory(args []string, out, stderr io.Writer) error {
 			return err
 		}
 		return addMember(*file, *memberPath, *outPath, out)
+	case "invite":
+		if err := need(*configPath, *name); err != nil {
+			return err
+		}
+		return inviteHospital(*configPath, *name, out, stderr)
 	case "propose":
 		if err := need(*configPath, *file); err != nil {
 			return err
