@@ -151,4 +151,6 @@ else
 	config pharmacy false '"10.42.1.1", "10.42.2.1"'
 fi
 
+# The containers run as another user (see ../hospital-a/setup.sh).
+chmod 644 generated/*.yaml ../hospital-a/generated/*.yaml
 echo "Three hospitals are ready."
