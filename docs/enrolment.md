@@ -115,7 +115,9 @@ a member's type from its certificate.
 ## The three founders
 
 Each does step 1 for itself. One person writes `draft.yaml` with all three and
-`version: 1`, two founders sign, and every node imports with `-fingerprint`.
+`version: 1` and `rule: majority`, two of the three sign, and every node
+imports with `-fingerprint`. Later hospitals: see "Admit a new hospital" in
+[directory.md](directory.md).
 
 ## How long certificates last
 

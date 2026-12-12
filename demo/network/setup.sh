@@ -49,7 +49,7 @@ enrol() {
 
 if [ ! -f generated/network.signed ]; then
 	n=0
-	draft=$'version: 1\nfounders: [A, B, C]\nmembers:'
+	draft=$'version: 1\nfounders: [A, B, C]\nrule: majority\nmembers:'
 	for H in A B C; do
 		n=$((n + 1))
 		rm -rf "generated/$H" "generated/authority-$H" "generated/$H.key"
