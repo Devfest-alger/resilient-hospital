@@ -149,6 +149,13 @@ Nothing private leaves D's PC; no file is carried by hand.
 - Agreed is not applied yet (#172): until then, each node also imports it, and
   D gets its member certificate after admission.
 
+**On the screens (#182):** the administrator's tab "Nouveaux hôpitaux" does the
+same at each gateway. It makes the code (shown once, never written down), lists
+every door's requests as text, and approves one only after the administrator
+types the first 8 characters of the fingerprint that the new hospital read to
+them by phone. Each step is audited under the administrator's staff number.
+Only the administrator role (`peers.manage`) reaches these routes.
+
 ### By hand
 
 **1. On D's own PC**, D makes its keys and its Nebula authority. Nothing private

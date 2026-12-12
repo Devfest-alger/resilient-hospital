@@ -42,35 +42,42 @@ func inviteRoutes(hospital string, g *gatewayNetwork, book *invite.Book, trail *
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		var a inviteAnswer
 		name, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInviteAsk))
-		if err == nil {
-			a.Name = string(name)
-			if !validName(a.Name) {
-				err = errors.New("a name of letters, digits and dashes, 1 to 64")
-			}
-		}
-		var inv invite.Invitation
-		if err == nil {
-			a.Code, inv, err = book.Make(r.Context(), a.Name, time.Now())
-			a.Expires = inv.Expires
-		}
-		line := audit.Record{Who: "gateway", Role: "directory", Action: "invite", Decision: audit.Allowed}
+		a := makeInvite(r.Context(), book, trail, string(name), audit.Record{Who: "gateway", Role: "directory"}, log)
 		if err != nil {
-			a.Code, a.Problem = "", err.Error()
-			line.Decision, line.Reason = audit.Denied, "invitation not made: "+a.Problem
-		} else {
-			// Never the code: it is the secret.
-			line.Reason = fmt.Sprintf("invitation for %s, until %s", a.Name, time.Unix(a.Expires, 0).UTC().Format(time.RFC3339))
-		}
-		if _, err := trail.Append(context.WithoutCancel(r.Context()), line); err != nil {
-			// Not recorded, not given.
-			log.Error("invitation not audited", "error", err)
-			a = inviteAnswer{Problem: "not recorded in the audit"}
+			a = inviteAnswer{Problem: err.Error()}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(a)
 	})
+}
+
+// makeInvite makes an invitation for name and audits it under by's name and
+// role. Not recorded, not given: without the audit line, no code.
+func makeInvite(ctx context.Context, book *invite.Book, trail *audit.Log, name string, by audit.Record, log *slog.Logger) inviteAnswer {
+	a := inviteAnswer{Name: name}
+	var err error
+	if !validName(name) {
+		err = errors.New("a name of letters, digits and dashes, 1 to 64")
+	}
+	var inv invite.Invitation
+	if err == nil {
+		a.Code, inv, err = book.Make(ctx, name, time.Now())
+		a.Expires = inv.Expires
+	}
+	line := audit.Record{Who: by.Who, Role: by.Role, Action: "invite", Decision: audit.Allowed}
+	if err != nil {
+		a.Code, a.Problem = "", err.Error()
+		line.Decision, line.Reason = audit.Denied, "invitation not made: "+a.Problem
+	} else {
+		// Never the code: it is the secret.
+		line.Reason = fmt.Sprintf("invitation for %s, until %s", name, time.Unix(a.Expires, 0).UTC().Format(time.RFC3339))
+	}
+	if _, err := trail.Append(context.WithoutCancel(ctx), line); err != nil {
+		log.Error("invitation not audited", "error", err)
+		return inviteAnswer{Problem: "not recorded in the audit"}
+	}
+	return a
 }
 
 func validName(s string) bool {

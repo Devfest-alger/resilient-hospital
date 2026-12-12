@@ -142,6 +142,24 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			extra, sendWaiting = append(extra, add), run
 		}
 	}
+	// New hospitals (#180-#182): the invitations, the join door, and the
+	// administrator's screen. The door's server starts below.
+	var joinHandler http.Handler
+	var joinAddress string
+	if agreement != nil {
+		if book, err := openInvitations(cfg.Data, cfg.Hospital, peers); err != nil {
+			logger.Error("no invitations", "error", err)
+		} else if door, h, address, err := openJoin(cfg, peers, agreement, book, n.Audit, logger); err != nil {
+			book.Close()
+			logger.Error("no join door", "error", err)
+		} else {
+			defer book.Close()
+			defer door.Close()
+			inviteRoutes(cfg.Hospital, peers, book, n.Audit, logger)
+			joinHandler, joinAddress = h, address
+			extra = append(extra, hospitalRoutes(cfg.Hospital, peers, book, door, n.Audit, n.Staff, logger))
+		}
+	}
 	api := n.API(extra...)
 	var network *status.Tracker
 	if peers != nil {
@@ -196,19 +214,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// hospitals. Departments keep theirs (#52, docs/audit-checkpoints.md).
 			auditRoutes(cfg.Hospital, peers, agreement, n.Audit)
 			directoryRoutes(cfg.Hospital, peers, agreement, n.Audit, logger)
-			if book, err := openInvitations(cfg.Data, cfg.Hospital, peers); err != nil {
-				logger.Error("no invitations", "error", err)
-			} else {
-				defer book.Close()
-				inviteRoutes(cfg.Hospital, peers, book, n.Audit, logger)
-				// The join door (#181), on the Nebula address: guests reach it.
-				if door, h, address, err := openJoin(cfg, peers, agreement, book, n.Audit, logger); err != nil {
-					logger.Error("no join door", "error", err)
-				} else {
-					defer door.Close()
-					// Like the peer port, it waits for Nebula's address.
-					wg.Go(func() { servePeer(ctx, address, newServer(h, nil), logger.With("door", "join")) })
-				}
+			// The join door (#181), on the Nebula address: guests reach it.
+			// Like the peer port, it waits for Nebula's address.
+			if joinHandler != nil {
+				wg.Go(func() { servePeer(ctx, joinAddress, newServer(joinHandler, nil), logger.With("door", "join")) })
 			}
 			wg.Go(func() {
 				if err := agreement.Run(ctx); err != nil {

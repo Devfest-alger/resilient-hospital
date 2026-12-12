@@ -4,6 +4,8 @@
 # A invites it, D's own "PC" (a folder and two containers of its own) makes
 # its keys and asks at A's join door, B approves (1 of 3: not enough), C
 # approves (2 of 3: agreed by all three). D's private keys appear nowhere else.
+# With SCREENS=1, each administrator does it through the screens' API (#182),
+# signed in with their account, instead of the commands.
 set -uo pipefail
 cd "$(dirname "$0")"
 failed=0
@@ -12,9 +14,21 @@ no() { echo "FAIL $1"; failed=1; }
 check() { if [ "$2" = 0 ]; then ok "$1"; else no "$1"; fi }
 pc=generated/newcomer-D # D's own PC: mounted into D's containers only
 gw() { podman exec "hospitals-$1-gateway" /hospital directory "${@:2}" -config /etc/hospital/config.yaml 2>&1; }
-cleanup() { podman rm -f -t 0 hospitals-d-nebula >/dev/null 2>&1; }
+jar=$(mktemp -d)
+cleanup() { podman rm -f -t 0 hospitals-d-nebula >/dev/null 2>&1; rm -rf "$jar"; }
+port() { case $1 in a) echo 18080 ;; b) echo 18180 ;; c) echo 18280 ;; esac; }
+cacert() { case $1 in a) echo ../hospital-a/generated/ca.pem ;; *) echo "generated/ca-$1.pem" ;; esac; }
+api() { # hospital, method, path, body: as that hospital's administrator
+	curl -s -m 60 --cacert "$(cacert $1)" -b "$jar/$1" -c "$jar/$1" -H 'Content-Type: application/json' \
+		-X "$2" "https://localhost:$(port $1)$3" ${4:+-d "$4"}
+}
+signin() {
+	pass=$(awk '$1 == "admin-001" {print $NF}' "generated/accounts-$(echo $1 | tr abc ABC).txt")
+	api "$1" POST /api/session "{\"id\":\"admin-001\",\"password\":\"$pass\"}" | grep -q '"data":{'
+}
 trap cleanup EXIT
 cleanup
+mkdir -p "$jar" # cleanup removed it
 rm -rf "$pc"
 
 podman run --rm --network none --security-opt label=disable -v "$PWD/generated/authority-A:/a:ro" localhost/nebula:1.12.0 \
@@ -24,8 +38,21 @@ for h in a b c; do
 	[ "$(gw $h agreed | sed -n 's/.*hospitals //p')" = "A, B, C" ] || { echo "the demo already lists more than A, B and C: make reset" >&2; exit 1; }
 done
 
+if [ -n "${SCREENS:-}" ]; then
+	for h in a b c; do signin $h || { echo "cannot sign in as A's, B's or C's administrator" >&2; exit 1; }; done
+	doctor=$(awk '$1 == "doctor-01" {print $NF}' generated/accounts-B.txt)
+	curl -s -m 30 --cacert generated/ca-b.pem -c "$jar/doc" -H 'Content-Type: application/json' -X POST https://localhost:18180/api/session \
+		-d "{\"id\":\"doctor-01\",\"password\":\"$doctor\"}" >/dev/null
+	curl -s -m 30 --cacert generated/ca-b.pem -b "$jar/doc" https://localhost:18180/api/hospitals | grep -q '"code":"no_access"'
+	check "screens: a doctor cannot open the new-hospital screen" $?
+fi
+
 # 1. A's administrator invites D.
-code=$(gw a invite -name D | sed -n 2p)
+if [ -n "${SCREENS:-}" ]; then
+	code=$(api a POST /api/hospitals/invitations '{"name":"D"}' | sed -n 's/.*"code":"\([^"]*\)".*/\1/p')
+else
+	code=$(gw a invite -name D | sed -n 2p)
+fi
 [ -n "$code" ]
 check "A invites D" $?
 
@@ -67,19 +94,35 @@ podman run --rm --network container:hospitals-d-nebula --entrypoint sh localhost
 check "D, a guest, does not reach A's peer port" $?
 
 # 4. Each hospital sees it as text, then approves.
-gw b requests | grep -q "request $id at A: D wants to join"
-check "B sees D's request, held at A" $?
-! gw b approve -at A -request "$id" -fingerprint "$(echo "$fp" | tr 0-9a-f 1-9a-f0)" >/dev/null
-check "an approval of another fingerprint is refused" $?
-out=$(gw b approve -at A -request "$id" -fingerprint "$fp")
-echo "$out" | grep -q 'signed by 1 of the 2 needed: B ' && echo "$out" | grep -q 'state: pending'
+wrong=$(echo "$fp" | tr 0-9a-f 1-9a-f0)
+if [ -n "${SCREENS:-}" ]; then
+	api b GET /api/hospitals | grep -q "\"id\":\"$id\",\"at\":\"A\",\"name\":\"D\""
+	check "B sees D's request, held at A" $?
+	api b POST "/api/hospitals/requests/A/$id/approve" "{\"fingerprint\":\"$wrong\"}" | grep -q '"code":"refused"'
+	check "an approval of another fingerprint is refused" $?
+	out=$(api b POST "/api/hospitals/requests/A/$id/approve" "{\"fingerprint\":\"$fp\"}")
+	echo "$out" | grep -q '"signed_by":\["B"\],"need":2' && echo "$out" | grep -q '"state":"pending"'
+else
+	gw b requests | grep -q "request $id at A: D wants to join"
+	check "B sees D's request, held at A" $?
+	! gw b approve -at A -request "$id" -fingerprint "$wrong" >/dev/null
+	check "an approval of another fingerprint is refused" $?
+	out=$(gw b approve -at A -request "$id" -fingerprint "$fp")
+	echo "$out" | grep -q 'signed by 1 of the 2 needed: B ' && echo "$out" | grep -q 'state: pending'
+fi
 check "B approves: 1 of 3 is not enough" $?
 for h in a b c; do
 	[ "$(gw $h agreed | sed -n 's/.*hospitals //p')" = "A, B, C" ] || no "$h already lists D after 1 of 3"
 done
-out=$(gw c approve -at A -request "$id" -fingerprint "$fp")
-echo "$out" | sed 's/^/     /'
-echo "$out" | grep -q 'state: proposed, agreed at position [0-9]*: accepted'
+if [ -n "${SCREENS:-}" ]; then
+	out=$(api c POST "/api/hospitals/requests/A/$id/approve" "{\"fingerprint\":\"$fp\"}")
+	echo "     $out"
+	echo "$out" | grep -q '"state":"proposed","answer":"accepted"'
+else
+	out=$(gw c approve -at A -request "$id" -fingerprint "$fp")
+	echo "$out" | sed 's/^/     /'
+	echo "$out" | grep -q 'state: proposed, agreed at position [0-9]*: accepted'
+fi
 check "C approves: 2 of 3, the list is agreed" $?
 for h in a b c; do
 	got=""
@@ -102,5 +145,9 @@ done
 [ -z "$leaked" ]
 check "D's private keys appear on no other machine${leaked:+ (found:$leaked)}" $?
 
+if [ -n "${SCREENS:-}" ]; then
+	api b GET /api/hospitals | grep -q '"version":2,"hospitals":\["A","B","C","D"\]'
+	check "screens: B's screen shows the list with D" $?
+fi
 gw a requests >/dev/null # still answers
 exit $failed

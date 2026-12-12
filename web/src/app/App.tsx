@@ -5,6 +5,7 @@ import { MockTag } from '../components/MockTag/MockTag'
 import { LanguageProvider } from '../i18n/i18n'
 import { Home } from '../screens/Home'
 import { Audit } from '../screens/admin/Audit'
+import { Hospitals } from '../screens/admin/Hospitals'
 import { Staff } from '../screens/admin/Staff'
 import { Beds } from '../screens/beds/Beds'
 import { NetworkScreen } from '../screens/network/NetworkScreen'
@@ -42,6 +43,7 @@ const router = createHashRouter([
       { path: 'stock', element: <Stock /> },
       { path: 'staff', element: <Staff /> },
       { path: 'audit', element: <Audit /> },
+      { path: 'hospitals', element: <Hospitals /> }, // #182
       // #45: transfers between hospitals, and the evacuation form n°03.
       { path: 'transfers', element: <Transfers /> },
       { path: 'transfers/out/:id/form', element: <TransferForm /> },

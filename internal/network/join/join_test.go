@@ -304,3 +304,26 @@ func TestARequestGoesStale(t *testing.T) {
 		t.Fatalf("%+v %v", w, err)
 	}
 }
+
+// The hospital whose door holds a request may refuse it: it is closed, and
+// no signature can be added after.
+func TestARefusedRequestIsClosed(t *testing.T) {
+	r := newRig(t)
+	w, err := r.door.Ask(t.Context(), r.request("D", r.invite("D")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, err = r.door.Refuse(t.Context(), w.ID, "admin-001"); err != nil || w.State != Refused {
+		t.Fatalf("%+v %v", w, err)
+	}
+	sig, _ := directory.Signature(w.Draft, key("B"))
+	if _, err := r.door.Sign(t.Context(), w.ID, "B", sig); !errors.Is(err, ErrClosed) {
+		t.Fatalf("signed after a refusal: %v", err)
+	}
+	if _, err := r.door.Refuse(t.Context(), w.ID, "admin-001"); !errors.Is(err, ErrClosed) {
+		t.Fatalf("refused twice: %v", err)
+	}
+	if !strings.Contains(r.audit[len(r.audit)-1], "join_refuse allowed join of D refused at A by admin-001") {
+		t.Fatalf("audit: %v", r.audit)
+	}
+}

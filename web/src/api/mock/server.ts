@@ -1,5 +1,6 @@
 import type { Department, Reply, SiblingState } from '../types'
 import { db, hospitalReply } from './hospital'
+import { hospitalsReply } from './hospitals'
 import { toPerson } from './read'
 import { ago } from './seed'
 
@@ -68,6 +69,7 @@ export async function mockReply<T>(method: string, path: string, body?: unknown)
     case 'POST /api/session/lock':
       return ok('ok')
     default:
-      return hospitalReply(method, path, body, { id: person.id, department: person.roles[0].department }) as Reply<T>
+      return (hospitalsReply(method, path, body, person.roles.some((r) => r.role === 'administrator')) ??
+        hospitalReply(method, path, body, { id: person.id, department: person.roles[0].department })) as Reply<T>
   }
 }
