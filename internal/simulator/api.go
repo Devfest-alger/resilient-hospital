@@ -11,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,6 +28,9 @@ type API struct {
 	// Demo is the configuration's demo: true. GET /api/demo reports it, so a
 	// scenario runner (#122) can refuse anything else. False by default.
 	Demo bool
+	// Page is the folder of the built simulation screen (#121), served at /
+	// behind the same checks as the API. Empty: no page.
+	Page string
 }
 
 // Handler returns every route behind the checks that keep other sites and
@@ -110,7 +115,34 @@ func (a *API) Handler() http.Handler {
 			a.done(w, nil, ErrUnknown)
 		}
 	})
+	if a.Page != "" {
+		mux.Handle("GET /", page(a.Page))
+	}
 	return a.guard(mux)
+}
+
+// pagePolicy lets the screen load only its own files and call only this
+// API: no inline script, no other site, no framing.
+const pagePolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
+	"connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// page serves the built screen's files from dir. It never lists a folder and
+// never answers for /api: an unknown route there stays a 404 of the API.
+func page(dir string) http.Handler {
+	files := http.FileServerFS(os.DirFS(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/api/") || (p != "/" && strings.HasSuffix(p, "/")) {
+			http.NotFound(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Security-Policy", pagePolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	})
 }
 
 // guard refuses, before any route runs:
@@ -318,7 +350,7 @@ func Run(ctx context.Context, path string, podman Runner, listening func(net.Add
 	defer log.Close()
 	ctl := &Controller{Topo: topo, Podman: podman, Log: log, Hub: NewHub(maxStreams)}
 	srv := &http.Server{
-		Handler:           (&API{Ctl: ctl, Port: addr.Port, Demo: *cfg.Demo}).Handler(),
+		Handler:           (&API{Ctl: ctl, Port: addr.Port, Demo: *cfg.Demo, Page: cfg.Page}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       time.Minute,

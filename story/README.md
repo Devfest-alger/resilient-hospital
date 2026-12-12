@@ -9,6 +9,10 @@ page is static files.
   draw links, stop machines, cut links, send requests and share entries, and
   watch what the real system does: queues beside the machine that is waited
   for, retries, "appelez" after a minute, agreement at a majority.
+- **En direct** (`?view=live`, #121): the real demo through the simulator
+  (`cmd/simulator`): the same map, fed by its setup and live events, with
+  buttons that stop, start, cut and restore the real containers. The
+  simulator serves the built page: see `docs/simulator.md`, "The screen".
 - **Visite guidée** (`?view=tour`): the scroll story; the map follows the
   scene.
 
@@ -33,6 +37,8 @@ npm run build      # dist/, open from any web server
 | `src/sim/templates.ts` | Three hospitals, pharmacy down, internet cut, one hospital, empty |
 | `src/sim/Canvas.tsx`, `Sandbox.tsx` | The canvas and the panels around it |
 | `src/sim/text.ts` | The sandbox's words, French and Arabic |
+| `src/live/model.ts` | The Live tab: the simulator's setup and events, turned into the map |
+| `src/live/Live.tsx`, `src/live/text.ts` | The Live tab's screen and words |
 | `src/text.ts` | The tour's words, French and Arabic. The Arabic is a draft to check |
 | `src/scenes.ts` | What the map shows in each scene: machines down, links cut, messages, labels |
 | `src/Map.tsx` | The map: hospitals are circles, departments squares (Figma identity) |

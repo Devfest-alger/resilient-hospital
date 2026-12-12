@@ -23,13 +23,24 @@ type Props = {
   onNode: (id: string) => void
   onLink: (id: string) => void
   onMove: (id: string, x: number, y: number) => void
+  // The Live tab (#121): what the real system reports, instead of the
+  // sandbox's own packets. Absent in the sandbox.
+  live?: LiveOverlay
+}
+
+export interface LiveOverlay {
+  held: (hospital: string) => number // messages waiting in a gateway's outbox
+  record: (hospital: string) => { held: number; behind: number } | undefined
+  leader: string // the hospital most see as the Raft leader
+  leaderWord: string
+  queueUnknown: string // a stopped department's queue: not given by the simulator yet
 }
 
 export const WIDTH = 1100
 export const HEIGHT = 720
 const QUEUE_SHOWN = 7
 
-export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNode, onLink, onMove }: Props) {
+export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNode, onLink, onMove, live }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef<{ id: string; dx: number; dy: number; moved: boolean } | null>(null)
   const at = new Map(state.nodes.map((n) => [n.id, n]))
@@ -148,8 +159,8 @@ export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNod
       {state.nodes.map((n) => {
         const isSelected = (selected?.type === 'node' && selected.id === n.id) || linkFrom === n.id
         const queue = queueFor(state, n.id)
-        const held = heldBy(state, n.id)
-        const record = n.kind === 'gateway' ? recordOf(state, n.hospital) : null
+        const held = live ? (n.kind === 'gateway' ? live.held(n.hospital) : 0) : heldBy(state, n.id).length
+        const record = n.kind === 'gateway' ? (live ? live.record(n.hospital) : recordOf(state, n.hospital)) : null
         // A stopped department always shows its queue, even empty: it is where
         // its requests go while it is stopped.
         const showQueue = n.kind === 'department' && (!n.up || queue.length > 0)
@@ -165,7 +176,7 @@ export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNod
             </text>
             {n.kind === 'gateway' && (
               <text className={styles.under} y={50}>
-                {n.up ? words.kindGateway : words.stateDown}
+                {n.up ? (live?.leader === n.hospital ? `★ ${live.leaderWord}` : words.kindGateway) : words.stateDown}
               </text>
             )}
             {n.kind === 'department' && !n.up && (
@@ -185,15 +196,15 @@ export function Canvas({ state, words, tool, linkFrom, selected, onCanvas, onNod
                   <rect key={p.id} className={p.called ? styles.queueAlarm : styles[`queue_${p.kind}`]} x={6} y={58 - i * 8.5} width={50} height={6.5} />
                 ))}
                 <text className={styles.queueCount} x={31} y={-6}>
-                  {fill(words.queueBox, { n: String(queue.length) })}
+                  {live ? live.queueUnknown : fill(words.queueBox, { n: String(queue.length) })}
                 </text>
               </g>
             )}
 
             {/* Kept by this machine: no way leads to the receiver (a cut link). */}
-            {held.length > 0 && (
+            {held > 0 && (
               <text className={styles.held} x={-36} y={-38}>
-                {fill(words.heldShort, { n: String(held.length) })}
+                {fill(words.heldShort, { n: String(held) })}
               </text>
             )}
 
