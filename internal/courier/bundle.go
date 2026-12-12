@@ -61,23 +61,31 @@ var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // Header says who sent a bundle, to whom, and for how long it holds.
 type Header struct {
-	Version     int    `cbor:"version"`
-	BundleID    string `cbor:"bundle_id"`
-	Sender      string `cbor:"sender"`      // the hospital that signs the bundle
-	Destination string `cbor:"destination"` // the only hospital that takes it in
-	Created     int64  `cbor:"created"`     // Unix seconds
-	Expires     int64  `cbor:"expires"`     // Unix seconds
-	Copies      int    `cbor:"copies"`      // devices the sender put it on; the first to arrive is taken
+	Version       int    `cbor:"version"`
+	BundleID      string `cbor:"bundle_id"`
+	MessageID     string `cbor:"message_id"` // unique ID for DTN deduplication
+	Sender        string `cbor:"sender"`     // the hospital that signs the bundle
+	Destination   string `cbor:"destination"` // the only hospital that takes it in
+	Created       int64  `cbor:"created"`    // Unix seconds
+	Expires       int64  `cbor:"expires"`    // Unix seconds
+	Copies        int    `cbor:"copies"`     // devices the sender put it on; the first to arrive is taken
 }
 
 func (h Header) validate() error {
 	if h.Version != Version {
 		return fmt.Errorf("version %d is not supported", h.Version)
 	}
-	for name, id := range map[string]string{"bundle_id": h.BundleID, "sender": h.Sender, "destination": h.Destination} {
-		if !identifier.MatchString(id) {
-			return fmt.Errorf("%s is not a valid identifier", name)
-		}
+	if !identifier.MatchString(h.BundleID) {
+		return fmt.Errorf("bundle_id is not a valid identifier")
+	}
+	if h.MessageID != "" && !identifier.MatchString(h.MessageID) {
+		return fmt.Errorf("message_id is not a valid identifier")
+	}
+	if !identifier.MatchString(h.Sender) {
+		return fmt.Errorf("sender is not a valid identifier")
+	}
+	if !identifier.MatchString(h.Destination) {
+		return fmt.Errorf("destination is not a valid identifier")
 	}
 	if h.Sender == h.Destination {
 		return errors.New("a hospital does not send to itself")

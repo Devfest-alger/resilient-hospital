@@ -192,11 +192,57 @@ flowchart TB
   sender hears one generic "rejected"; the reason goes to the local audit only.
   Seen bundle IDs are kept in the database since #112 (`docs/courier.md`). Transport and device enrolment are #112
   and #114.
+- **When even the local network is down: opportunistic networking**
+  Nebula connects hospital gateways, but it cannot help when a department
+  loses its local connection or when two hospitals have no reachable internet
+  path. For these cases, Wasl uses Delay-Tolerant Networking (DTN).
+
+  The mobile application turns each pending update or transfer into an
+  encrypted, signed bundle with a unique identifier, destination, creation
+  time and expiry policy. It is kept locally until delivery is confirmed.
+  Nearby enrolled devices exchange bundles using Bluetooth or Wi-Fi Direct.
+  Each device checks the bundle's integrity, stores it and forwards it when
+  it encounters another authorised relay or the destination.
+
+  There is no fixed route and no assumption that two devices are connected
+  at the same time. A doctor can carry a bundle between departments, or a
+  staff member travelling from A to B can carry a patient's transfer package.
+  The network is formed by the devices that happen to be available.
+
+  Relays never need to read patient information. The bundle is encrypted
+  for its intended hospital, and its signature identifies the hospital
+  that created it. Duplicate copies are harmless: gateways process a
+  message identifier only once and return a signed delivery receipt.
+  The sender keeps its copy until that receipt arrives.
+
+  A DTN delivery is still a pending delivery, not an agreed record. Once
+  the destination gateway receives the bundle, it performs the normal
+  validation and submits the entry to the Raft group. The existing
+  two-of-three rule decides when the shared record becomes final.
 - **Network status (#9):** each gateway asks the other hospitals every 10 seconds
   and keeps the answers in memory. A hospital is reachable when its last check
   succeeded, not longer ago than 30 s. `hospital peers` and
   `GET /api/network/status` show it with the messages waiting, for a signed-in
   account only.
+- **The mobile layer: communication without infrastructure**
+  An optional Wasl application runs on doctors', nurses' and other authorised
+  staff devices. It keeps an encrypted local queue of the records and messages
+  the user is allowed to access. When the hospital network is unavailable, the
+  application discovers nearby enrolled devices using Bluetooth Low Energy
+  (BLE) and transfers encrypted bundles over Bluetooth or Wi-Fi Direct.
+  A device stores what it receives and forwards it when another suitable device
+  becomes reachable. It does not need to know the final route.
+
+  The same mechanism works between hospitals. If A cannot reach B through
+  Nebula, a signed transfer bundle can travel with staff devices until an
+  enrolled device at B receives it. The receiving gateway verifies the
+  hospital signature, permissions and message identifier before accepting it.
+  A signed receipt travels back through the same mechanism.
+
+  Phones are transport relays, not trusted record holders or Raft voters.
+  They cannot open records for which their users have no permission, and
+  carrying a message does not make it agreed. The two-of-three gateway rule
+  remains unchanged.
 - **Limits on what one hospital can ask (#21):** one hospital may make 3600
   requests an hour to another's peer port, counted by the name its key has in
   the signed list. Above that it gets "429 Too Many Requests" with the wait,
@@ -326,6 +372,14 @@ staff, appointments.
 | M4-05 | Must | Scan with no network. A changed code is refused |
 | M4-06 | Must | The scanned record joins the shared file once, even if the sender is gone |
 | M4-07 | Should | Show whether others had already agreed |
+\paragraph{If the hospitals cannot reach each other}
+The transfer does not stop when the direct connection fails. A's doctor
+can prepare the signed transfer bundle in the mobile application.
+It is stored on the device and forwarded through nearby enrolled staff
+devices until it reaches B. The receiving team is notified when its
+gateway accepts the bundle, and A receives a signed delivery receipt
+when a path back becomes available. The printed form and its QR code
+remain the fallback when no enrolled device can be reached.
 
 ### M5: delivery
 
@@ -379,6 +433,16 @@ Each run reports what was cut, what worked, what waited and the recovery time.
 To measure during the event: memory and disk per node, catch-up time, entry
 size.
 
+## 9.1 Impact model
+
+\emph{Activities:} install a node per department, enrol peers, share at
+transfer, and enrol staff devices in the mobile relay network.
+
+\emph{Outputs:} departments that keep working during cuts. A shared
+file the receiving hospital can read when the patient arrives.
+An audit of every access. Encrypted bundles that can travel between
+departments and hospitals without a continuous network connection.
+
 ## 10. Build order
 
 | Milestone | Issues |
@@ -406,6 +470,15 @@ numbers (#23). They wait for the acceptance rules (#40) and the shared file
 - Peers see that a file exists and which hospitals write to it.
 - Local disks rely on the operating system's encryption.
 - A cut-off department keeps accounts disabled elsewhere until it reconnects.
+- \emph{The network can move with the staff.} If a department loses
+  its connection to the local node, its staff can exchange pending
+  information through the mobile application using Bluetooth or Wi-Fi
+  Direct. If A and B lose their connection entirely, an encrypted
+  transfer bundle travels between enrolled devices until it reaches B.
+  Devices store and forward messages without needing a permanent route.
+  Unique message identifiers prevent duplicate processing, and signed
+  receipts confirm delivery. Relays cannot read patient records, and
+  the hospital gateways still validate and agree on every shared entry.
 - If two hospitals lose their disks together, agreement stops until people
   decide: the third may hold entries only it has.
 - If one hospital sets itself up for the first time and restarts before the
@@ -427,6 +500,32 @@ numbers (#23). They wait for the acceptance rules (#40) and the shared file
 - A record's size shows within three sizes, and who talks to whom shows. No
   dummy traffic is sent: it costs bandwidth (#23).
 - Work saved only on a destroyed machine, not yet copied, is lost.
+
+Opportunistic delivery is not immediate delivery. It depends on staff
+carrying enrolled devices, Bluetooth or Wi-Fi Direct being available, and a
+device eventually encountering another relay or the destination. A message can
+remain pending for hours if nobody carries it. Devices must be enrolled,
+protected against loss and remotely revocable. The application limits stored
+records to those needed for the user's work, encrypts its local queue and
+removes delivered bundles after a signed receipt. DTN improves the chance of
+delivery; it does not guarantee it.
+
+## 9.2 Let's launch pilot steps
+
+After step 3 (Paper QR fold-and-scan test), add:
+\item Test opportunistic delivery inside and between hospitals.
+Disconnect two department nodes and verify that enrolled staff devices
+can exchange and forward encrypted bundles. Then isolate A from B and
+simulate a transfer carried by staff devices. Verify signatures,
+destination restrictions, duplicate handling and signed delivery
+receipts. \emph{Team and hospital IT staff.}
+[Enrolled Android devices, Bluetooth or Wi-Fi Direct, and test data.]
+
+\emph{Decide to proceed or stop:}
+The opportunistic delivery test must deliver all queued test bundles
+without loss or duplicate processing, reject unauthorised devices and
+records, and preserve the pending status until the destination gateway
+accepts the entry.
 
 ## 12. Open questions
 
