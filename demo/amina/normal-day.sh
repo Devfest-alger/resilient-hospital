@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scenario 1 with Amina (#48): a normal day. Admission, laboratory, medicine,
-# ultrasound; A shares a result; B is refused, then gets access through a
-# transfer. Invented data only.
+# ultrasound at hospital A; B shares a result; C is refused, then gets access
+# through a transfer. Invented data only.
 #   ./demo/amina/normal-day.sh        (resets the demo first; NO_RESET=1 keeps it)
 source "$(dirname "$0")/lib.sh"
 prepare
@@ -10,8 +10,8 @@ sign maternity doctor-01
 sign laboratory labtech-01 biologist-01
 sign pharmacy pharmacist-01
 sign radiology radiology-01
-sign a doctor-01 director-01
-sign b doctor-01 nurse-02
+sign b doctor-01 director-01
+sign c doctor-01
 
 step "Admission"
 pa=$(patient admission clerk-01 "$NIN")
@@ -26,7 +26,7 @@ do_ "the specimen is recorded" laboratory labtech-01 POST "/api/requests/$lab/sp
 do_ "and received" laboratory labtech-01 POST "/api/requests/$lab/step" '{"step":"received"}'
 do_ "the result is typed" laboratory labtech-01 POST "/api/requests/$lab/result" '{"values":[{"test":"Hémoglobine","value":"8.1","unit":"g/dL"}]}'
 do_ "a second person releases it" laboratory biologist-01 POST "/api/requests/$lab/release" '{}'
-expect "maternity sees it done" 'until_ 30 "[ \"\$(state_of $lab)\" = done ]"'
+expect "maternity sees the released result" 'until_ 30 "api maternity doctor-01 GET /api/requests/$lab/result | grep -q 8.1"'
 
 step "Medicine"
 do_ "the pharmacy takes a delivery in" pharmacy pharmacist-01 POST /api/stock/corrections '{"location":"pharmacy","medicine":"oxytocin-5iu","batch":"INV-AMINA","expiry":"2028-12-31","delta":20,"reason":"invented delivery"}'
@@ -45,19 +45,20 @@ do_ "the report is written" radiology radiology-01 POST "/api/requests/$img/repo
 do_ "and released" radiology radiology-01 POST "/api/requests/$img/report/release" '{}'
 worked+=("Admission, laboratory, pharmacy and radiology, each on its own node")
 
-step "A shares a result; B is refused"
-do_ "A's doctor shares a summary" a doctor-01 POST "/api/shared/$pa/entries" '{"type":"summary","text":"invented: Hb 8.1 g/dL after delivery"}'
+step "B shares a result; C is refused"
 pb=$(patient b doctor-01 "$NIN")
-expect "B finds the same patient" '[ -n "$pb" ]'
-expect "B cannot read her file" '[ "$(api b doctor-01 GET "/api/shared/$pb" | field code)" = no_access ]'
+pc=$(patient c doctor-01 "$NIN")
+expect "B and C find the same patient" '[ -n "$pb" ] && [ -n "$pc" ]'
+do_ "B's doctor shares a summary" b doctor-01 POST "/api/shared/$pb/entries" '{"type":"summary","text":"invented: Hb 8.1 g/dL after delivery"}'
+expect "C cannot read her file" '[ "$(api c doctor-01 GET "/api/shared/$pc" | field code)" = no_access ]'
 
-step "B gets access through a transfer"
+step "C gets access through a transfer"
 id=$(ask_transfer urgent "invented: needs a specialist")
-expect "A asks B for a transfer" '[ -n "$id" ]'
-do_ "B's doctor agrees on screen" b doctor-01 POST "/api/transfers/in/$id/answer" '{"agreed":true}'
-do_ "A's director on duty confirms" a director-01 POST "/api/transfers/out/$id/confirm" '{}'
-expect "B now reads the summary A shared" 'until_ 30 "api b doctor-01 GET /api/shared/$pb | grep -q \"Hb 8.1\""'
-worked+=("Hospitals A and B: refused without access, read after the confirmed transfer")
+expect "B asks C for a transfer" '[ -n "$id" ]'
+do_ "C's doctor agrees on screen" c doctor-01 POST "/api/transfers/in/$id/answer" '{"agreed":true}'
+do_ "B's director on duty confirms" b director-01 POST "/api/transfers/out/$id/confirm" '{}'
+expect "C now reads the summary B shared" 'until_ 30 "api c doctor-01 GET /api/shared/$pc | grep -q \"Hb 8.1\""'
+worked+=("Hospitals B and C: refused without access, read after the confirmed transfer")
 
 step "Zero duplicates"
 expect "A, B and C hold the same agreed list, no entry twice" 'no_duplicates a b c'

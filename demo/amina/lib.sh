@@ -64,7 +64,7 @@ field() { sed -n "s/.*\"$1\":\"\\{0,1\\}\\([^\",}]*\\).*/\\1/p" | head -1; }
 patient() { api "$1" "$2" GET "/api/patients?q=$3" | sed -n 's/^{"data":\[{"id":"\([^"]*\)".*/\1/p'; }
 
 agreed() { podman exec "hospitals-$1-gateway" /hospital agree list -config /etc/hospital/config.yaml 2>/dev/null; }
-count() { agreed b | wc -l | tr -d ' '; }
+count() { agreed a | wc -l | tr -d ' '; }
 # no_duplicates [hospitals...]: no entry twice, and the same agreed list everywhere.
 no_duplicates() {
 	local first="" h d same=1
@@ -148,16 +148,17 @@ do_() { local what=$1; shift; if try "$@"; then ok "$what"; else no "$what"; fi;
 new_request() {
 	api maternity doctor-01 POST /api/requests "{\"patient\":\"$pa\",\"kind\":\"$1\",\"priority\":\"$2\",\"reason\":\"$3\"${4:-}}" | field id
 }
-state_of() { api maternity doctor-01 GET "/api/requests/$1" | field state; }
 links_cut() { compose stop "$@"; }
 links_back() { compose start "$@"; }
-# ask_transfer <urgency> <reason>: A's doctor asks B; prints the transfer's id.
+# ask_transfer <urgency> <reason>: B's doctor asks C; prints the transfer's id.
+# Sharing and transfers are B and C here: at A they are on the gateway, which
+# runs no department, so no doctor of A can sign in there (docs/transfers.md).
 ask_transfer() {
-	api a doctor-01 POST /api/transfers "{\"patient\":\"$pa\",\"to\":\"B\",\"reason\":\"$2\",\"condition\":\"invented: unstable\",\"needs\":\"invented: blood, surgery\",\"urgency\":\"$1\"}" | field id
+	api b doctor-01 POST /api/transfers "{\"patient\":\"$pb\",\"to\":\"C\",\"reason\":\"$2\",\"condition\":\"invented: unstable\",\"needs\":\"invented: blood, surgery\",\"urgency\":\"$1\"}" | field id
 }
-# paper_codes <transfer id>: form n°03's codes, as B's scanner would read them.
+# paper_codes <transfer id>: form n°03's codes, as C's scanner would read them.
 paper_codes() {
-	api a doctor-01 GET "/api/transfers/out/$1/paper" >"$jar/paper"
+	api b doctor-01 GET "/api/transfers/out/$1/paper" >"$jar/paper"
 	python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; json.dump({"entries":[e["codes"] for e in d]}, open(sys.argv[2],"w"))' "$jar/paper" "$jar/codes" 2>/dev/null
 }
 answers() { grep -o "\"answer\":\"$1\"" "$jar/out" | wc -l | tr -d ' '; }
