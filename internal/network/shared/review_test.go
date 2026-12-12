@@ -148,13 +148,13 @@ func TestTheLinkToARefusedFileIsDropped(t *testing.T) {
 	file, r, err := a.Open(t.Context(), "doctor-1", Patient{NameFR: "Invented Patient"}, "")
 	waiting(t)(r, err)
 	n.DB.Exec(`INSERT INTO shared_files (patient, file_id) VALUES (?, ?)`, p.ID, file)
-	if got, err := s.fileOf(t.Context(), p.ID, false); err != nil || got != file {
+	if got, err := s.FileOf(t.Context(), p.ID, false); err != nil || got != file {
 		t.Fatalf("while waiting: %q %v", got, err)
 	}
 	l.dir = members{t, []string{"B", "C"}}
 	l.down.Store(false)
 	a.Flush(t.Context())
-	if got, err := s.fileOf(t.Context(), p.ID, false); !errors.Is(err, ErrNoFile) {
+	if got, err := s.FileOf(t.Context(), p.ID, false); !errors.Is(err, ErrNoFile) {
 		t.Fatalf("after the refusal: %q %v", got, err)
 	}
 }

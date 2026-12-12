@@ -135,7 +135,7 @@ func TestCourierMigrationOnAnOlderDatabase(t *testing.T) {
 	}
 	defer db.Close()
 	var version, kept int
-	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version != 13 {
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version != len(migrations) {
 		t.Fatalf("version %d, %v", version, err)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox`).Scan(&kept); err != nil || kept != 1 {
@@ -187,7 +187,7 @@ func TestCourierMigrationReverseAndReapply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`DROP TABLE courier_copies`, `DROP TABLE courier_messages`, `DROP TABLE courier_bundles`, `DROP TABLE courier_seen`, `DROP TABLE courier_parts`, `PRAGMA user_version=12`} {
+	for _, q := range []string{`DROP TABLE transfers`, `DROP TABLE courier_copies`, `DROP TABLE courier_messages`, `DROP TABLE courier_bundles`, `DROP TABLE courier_seen`, `DROP TABLE courier_parts`, `PRAGMA user_version=12`} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}

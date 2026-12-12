@@ -72,7 +72,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	file, err := s.fileOf(ctx, patient, false)
+	file, err := s.FileOf(ctx, patient, false)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -103,7 +103,7 @@ type View struct {
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {
-	file, err := s.fileOf(r.Context(), r.PathValue("patient"), false)
+	file, err := s.FileOf(r.Context(), r.PathValue("patient"), false)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -163,7 +163,7 @@ func (s *Server) share(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	file, err := s.fileOf(ctx, patient, true)
+	file, err := s.FileOf(ctx, patient, true)
 	if err == nil {
 		var res Result
 		if res, err = s.Files.Share(ctx, file, p.ID, in.Type, text, details, in.Replaces); err == nil {
@@ -249,7 +249,7 @@ func (s *Server) settle(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	file, err := s.fileOf(ctx, r.PathValue("patient"), false)
+	file, err := s.FileOf(ctx, r.PathValue("patient"), false)
 	if err == nil {
 		var res Result
 		if res, err = s.Files.Settle(ctx, file, p.ID, text, details); err == nil {
@@ -281,7 +281,7 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	p, _ := staff.Signed(ctx)
-	file, err := s.fileOf(ctx, r.PathValue("patient"), false)
+	file, err := s.FileOf(ctx, r.PathValue("patient"), false)
 	if err == nil {
 		var res Result
 		if res, err = s.Files.Grant(ctx, file, p.ID, in.Hospital); err == nil {
@@ -293,9 +293,9 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) {
 	s.fail(w, err)
 }
 
-// fileOf finds the patient's file: the one linked here, or the one another
+// FileOf finds the patient's file: the one linked here, or the one another
 // hospital opened with the same NIN. open: start one if there is none.
-func (s *Server) fileOf(ctx context.Context, patient string, open bool) (string, error) {
+func (s *Server) FileOf(ctx context.Context, patient string, open bool) (string, error) {
 	d, err := s.Hospital.Get(ctx, patient)
 	if err != nil {
 		return "", err
