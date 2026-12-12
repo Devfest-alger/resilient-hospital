@@ -31,10 +31,10 @@ export function TopBar({ hospital, department, post, person }: Props) {
         <img className={styles.logo} src={logo} width={64} height={24} alt="وصل" />
         <p className={styles.hospital}>{hospital}</p>
         <p className={styles.department}>{department}</p>
-        <p className={styles.small}>{post}</p>
+        <p className={`${styles.small} ${styles.post}`}>{post}</p>
       </div>
       <div className={styles.now}>
-        <p className={styles.small}>{formatDay(now, language)}</p>
+        <p className={`${styles.small} ${styles.day}`}>{formatDay(now, language)}</p>
         <time className={`data ${styles.time}`} dateTime={now.toISOString()}>
           {formatTime(now)}
         </time>
