@@ -179,13 +179,15 @@ flowchart TB
   checkpoint and the check names the line. Lines written after the last
   checkpoint can still be cut, and only the gateway's audit is covered, not the
   departments' (`docs/audit-checkpoints.md`).
+- **Courier outbox (#112):** while #9 shows a hospital unreachable, its waiting messages are copied every 30 s into bundles that expire after 7 days. The destination signs a receipt under its own label, binding sender, destination, bundle ID and the bundle's SHA-256. A valid receipt, audited first, deletes the bundle and its device copies and marks the messages delivered. Seen is kept in the database (migration 13), so a restart no longer forgets it. Status: waiting, in transit, delivered, expired (`docs/courier-outbox.md`).
+- **Partners (#51):** a partner gets one request of its kind of work, never votes, and is never a receiver: the rules refuse any entry locked for a non-hospital (`not_hospital`). Its signed result waits in `partner-held.db` until a person accepts it. FHIR R4 export is a `collection` Bundle with one Provenance per resource, checked in tests; the public validator has not been run. `partner-held.db` is not in the encrypted backup yet.
+- **Simulation controller (#120):** `cmd/simulator`, demo only (`demo: true` required), a loopback HTTP API plus server-sent events. It acts only on names read from the demo compose files, through podman argument arrays, and logs every action with its UTC time to `demo/simulator/generated/actions.jsonl` for the report (#123). Not yet run against live Podman: delay needs `iproute2` in the perimeter image.
 - **Courier bundle (#111):** a bundle of sealed entries signed by the sending
   hospital, to carry on a device that cannot read or change it. On arrival, in
   this order: size, signature by a hospital in the signed list, expiry, replay,
   each entry, then the waiting area, where a person must still accept it. The
   sender hears one generic "rejected"; the reason goes to the local audit only.
-  Seen bundle IDs are kept in memory, so a restart forgets them until the
-  bundle expires (`docs/courier.md`). Transport and device enrolment are #112
+  Seen bundle IDs are kept in the database since #112 (`docs/courier.md`). Transport and device enrolment are #112
   and #114.
 - **Network status (#9):** each gateway asks the other hospitals every 10 seconds
   and keeps the answers in memory. A hospital is reachable when its last check

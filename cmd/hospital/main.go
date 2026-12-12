@@ -7,6 +7,7 @@
 //	hospital peer send ...       write to another hospital; it waits while that one is down
 //	hospital peer messages ...   what this hospital sent and received
 //	hospital peers ...           which hospitals can be reached, and messages waiting
+//	hospital courier ...         bundles for hospitals that are cut off, and their receipts
 //	hospital agree ...           see what the hospitals agreed on
 //	hospital https init ...      make the certificates for the screens
 //	hospital audit check ...     verify the audit chain, and its agreed checkpoint
@@ -51,6 +52,8 @@ func main() {
 		err = runPeer(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "peers" {
 		err = runPeers(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "courier" {
+		err = runCourier(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "agree" {
 		err = runAgree(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "https" {
@@ -127,9 +130,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if peers != nil {
 		if agreement, err = openAgreement(cfg, peers, logger); err != nil {
 			logger.Error("no agreement with other hospitals", "error", err)
-		} else if add, run, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
+		} else if add, run, closeShared, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
 			logger.Warn("no shared file", "error", err)
 		} else {
+			defer closeShared()
 			extra, sendWaiting = append(extra, add), run
 		}
 	}
@@ -208,6 +212,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				wg.Go(func() { serve(ctx, served{page, ln}) })
 			}
 		}
+		// Messages for a hospital that stays cut off are also copied into
+		// courier bundles (#112).
+		outbox := openOutbox(cfg, n, peers, network, logger)
+		wg.Go(func() { outbox.Run(ctx) })
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

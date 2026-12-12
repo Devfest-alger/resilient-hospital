@@ -137,6 +137,12 @@ once: see [docs/messages.md](docs/messages.md).
 checkpoint the three hospitals agreed on, and `hospital audit checkpoint` agrees
 on a new one: see [docs/audit-checkpoints.md](docs/audit-checkpoints.md).
 
+Courier outbox (#112): messages for a hospital that stays cut off are copied into signed bundles that a device carries (`hospital courier export/receive/confirm`). The destination's signed receipt removes the bundle: see [docs/courier-outbox.md](docs/courier-outbox.md).
+
+Partner laboratories: a hospital grants a listed partner one laboratory request. The partner's signed result waits until a person accepts it, then is shared under the hospital's signature. Partners never vote or hold a file key. `GET /api/shared/{patient}/fhir` exports a FHIR R4 Bundle with a Provenance per entry (see [docs/partners-fhir.md](docs/partners-fhir.md)).
+
+`go run ./cmd/simulator -config demo/simulator/simulator.yaml` starts a demo-only controller on 127.0.0.1:18900 that stops, cuts, delays or deletes demo hospitals through Podman and streams what happens (see [docs/simulator.md](docs/simulator.md)). It refuses to start without `demo: true`.
+
 A courier bundle is a set of sealed entries signed by the sending hospital, which
 a device can carry without reading or changing it. On arrival it is checked and
 held for a person: see [docs/courier.md](docs/courier.md).
