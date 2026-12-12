@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import styles from './WorkList.module.css'
 
 // Figma "Work list header" (117:1327) and "Work list row" (115:1045): fixed
@@ -9,7 +9,11 @@ import styles from './WorkList.module.css'
 // centred, 20 px between cells: incoming requests at the pharmacy and lab.
 //
 // Keyboard: the list is one tab stop. Up and Down (Home, End) move the
-// selection; the selected row keeps the focus ring.
+// selection; the selected row keeps the focus ring. A click or Enter also
+// "opens" the row: on a phone, that shows its detail (#146).
+//
+// Narrower than 600 px (a tablet's list column, a phone), each row becomes a
+// card: the first two cells on one line, the others two by two under them.
 export interface Column<T> {
   key: string
   title: string
@@ -24,13 +28,14 @@ type Props<T> = {
   rowKey: (row: T) => string
   selected: string | null
   onSelect: (key: string) => void
+  onOpen?: (key: string) => void
   empty: string
   variant?: 'worklist' | 'inbox'
 }
 
-export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, empty, variant = 'worklist' }: Props<T>) {
+export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, onOpen = onSelect, empty, variant = 'worklist' }: Props<T>) {
   const list = useRef<HTMLDivElement>(null)
-  const template = { gridTemplateColumns: columns.map((c) => c.width).join(' ') }
+  const template = { '--columns': columns.map((c) => c.width).join(' ') } as CSSProperties
   const keys = rows.map(rowKey)
   const at = selected ? keys.indexOf(selected) : -1
 
@@ -42,6 +47,11 @@ export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, 
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' && at >= 0) {
+      event.preventDefault()
+      onOpen(keys[at])
+      return
+    }
     const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: keys.length - 1 }[event.key]
     if (next === undefined) return
     event.preventDefault()
@@ -49,9 +59,9 @@ export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, 
   }
 
   return (
-    <div className={variant === 'inbox' ? styles.inbox : styles.table}>
+    <div className={variant === 'inbox' ? styles.inbox : styles.table} style={template}>
       {variant === 'worklist' && (
-        <div className={`overline ${styles.header}`} style={template} aria-hidden="true">
+        <div className={`overline ${styles.header}`} aria-hidden="true">
           {columns.map((c) => (
             <span key={c.key}>{c.title}</span>
           ))}
@@ -72,8 +82,7 @@ export function WorkList<T>({ label, rows, columns, rowKey, selected, onSelect, 
                 aria-selected={isSelected}
                 tabIndex={isSelected || (at === -1 && i === 0) ? 0 : -1}
                 className={isSelected ? styles.selected : styles.row}
-                style={template}
-                onClick={() => onSelect(key)}
+                onClick={() => onOpen(key)}
               >
                 {columns.map((c) => (
                   <div key={c.key} className={styles.cell}>

@@ -13,6 +13,20 @@
   box-sizing: border-box;
 }
 
+/* Screens are drawn at 1366 x 768 (Figma). Below that (#146): from 900 to
+   1199 px the list screens keep two columns; under 900 px they show one pane
+   at a time; under 720 px (phones) the top bar, banner and patient strip get
+   compact. The page gutter is 32 px as drawn, 16 px on a phone. */
+:root {
+  --gutter: var(--space-8);
+}
+
+@media (max-width: 719px) {
+  :root {
+    --gutter: var(--space-4);
+  }
+}
+
 html,
 body,
 #root {

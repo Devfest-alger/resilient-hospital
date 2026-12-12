@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
 import { bloodGroup, medicineName, medicineQuantity, staffName } from '../../api/directory'
 import { getDepartmentsStatus } from '../../api/node'
 import { getCare, getPatient } from '../../api/patients'
 import { listRequests } from '../../api/requests'
 import type { Department, PatientDetail, Request } from '../../api/types'
 import { useBannerAction } from '../../app/bannerAction'
+import { BackToList } from '../../components/BackToList/BackToList'
 import { PatientStrip } from '../../components/PatientStrip/PatientStrip'
 import { RequestStatus } from '../../components/RequestStatus/RequestStatus'
 import { SectionLabel } from '../../components/SectionLabel/SectionLabel'
@@ -16,6 +16,7 @@ import { useLanguage } from '../../i18n/i18n'
 import { isolate } from '../../i18n/isolate'
 import { ageOf, formatNin } from '../../i18n/patient'
 import { useSession } from '../../session/SessionProvider'
+import { usePane } from './pane'
 import { RequestDetail } from './RequestDetail'
 import { requestSub, waitingFor } from './workList'
 import styles from './WorkListScreen.module.css'
@@ -30,7 +31,7 @@ export function MaternityWorkList() {
   const { t, language } = useLanguage()
   const { person } = useSession()
   const department = person?.roles[0]?.department
-  const [params, setParams] = useSearchParams()
+  const { params, pane, select, open, back } = usePane()
 
   const sent = useQuery({
     queryKey: ['requests', 'out', department],
@@ -57,10 +58,9 @@ export function MaternityWorkList() {
     enabled: Boolean(selected),
   })
 
-  const select = (id: string) => setParams({ r: id }, { replace: true })
   const waiting = waitingFor(rows, down)
   useBannerAction(
-    waiting.length ? { label: t('worklist.waiting', { count: waiting.length }), onClick: () => select(waiting[0].id) } : null,
+    waiting.length ? { label: t('worklist.waiting', { count: waiting.length }), onClick: () => open(waiting[0].id) } : null,
   )
 
   const name = (id: string) => staffName(id, language)
@@ -87,24 +87,27 @@ export function MaternityWorkList() {
   const age = patient ? ageOf(patient) : null
 
   return (
-    <div className={styles.screen}>
+    <div className={styles.screen} data-pane={pane}>
+      {selected && pane === 'detail' && <BackToList onBack={back} />}
       {selected && (
-        <PatientStrip
-          number="01"
-          title={t('patient.selected')}
-          allergies={care.data?.allergies}
-          fields={[
-            { label: t('strip.name'), value: selected.patient_name, kind: 'name' },
-            { label: t('strip.age'), value: age === null ? '—' : t('patient.age', { n: age }) },
-            { label: t('strip.sex'), value: patient ? t(`sex.short.${patient.sex}`) : '—' },
-            { label: t('strip.group'), value: <bdi>{bloodGroup(selected.patient)}</bdi> },
-            { label: t('strip.nin'), value: patient?.nin ? formatNin(patient.nin) : '—', kind: 'data' },
-            { label: t('strip.reason'), value: selected.reason, kind: 'wide' },
-          ]}
-        />
+        <div className={styles.stripPane}>
+          <PatientStrip
+            number="01"
+            title={t('patient.selected')}
+            allergies={care.data?.allergies}
+            fields={[
+              { label: t('strip.name'), value: selected.patient_name, kind: 'name' },
+              { label: t('strip.age'), value: age === null ? '—' : t('patient.age', { n: age }) },
+              { label: t('strip.sex'), value: patient ? t(`sex.short.${patient.sex}`) : '—' },
+              { label: t('strip.group'), value: <bdi>{bloodGroup(selected.patient)}</bdi> },
+              { label: t('strip.nin'), value: patient?.nin ? formatNin(patient.nin) : '—', kind: 'data' },
+              { label: t('strip.reason'), value: selected.reason, kind: 'wide' },
+            ]}
+          />
+        </div>
       )}
       <div className={styles.body}>
-        <section className={styles.list} aria-labelledby="sent">
+        <section className={`${styles.list} ${styles.listPane}`} aria-labelledby="sent">
           <SectionLabel number="02" title={t('worklist.sent')} count={rows.length} id="sent" />
           <WorkList
             label={t('worklist.sent')}
@@ -113,10 +116,15 @@ export function MaternityWorkList() {
             rowKey={(r) => r.id}
             selected={selected?.id ?? null}
             onSelect={select}
+            onOpen={open}
             empty={sent.isPending ? '' : t('worklist.empty')}
           />
         </section>
-        {selected && <RequestDetail request={selected} down={down as Department[]} siblings={siblings.data ?? []} />}
+        {selected && (
+          <div className={styles.detailPane}>
+            <RequestDetail request={selected} down={down as Department[]} siblings={siblings.data ?? []} />
+          </div>
+        )}
       </div>
     </div>
   )
