@@ -1,0 +1,88 @@
+/* The screens' design system (web/): the same tokens, imported, not copied.
+   The rules below repeat web/src/styles/base.css, whose font imports belong
+   to web/'s own packages. */
+@import '@fontsource/schibsted-grotesk/400.css';
+@import '@fontsource/schibsted-grotesk/500.css';
+@import '@fontsource/schibsted-grotesk/600.css';
+@import '@fontsource/schibsted-grotesk/700.css';
+@import '@fontsource/vazirmatn/arabic-400.css';
+@import '@fontsource/vazirmatn/arabic-500.css';
+@import '@fontsource/vazirmatn/arabic-600.css';
+@import '@fontsource/vazirmatn/arabic-700.css';
+@import '../../../web/src/styles/tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --gutter: var(--space-8);
+}
+
+@media (max-width: 719px) {
+  :root {
+    --gutter: var(--space-4);
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-family: var(--t-font-ui);
+  font-size: 15px;
+  line-height: 22px;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Numbers, times and codes keep the Latin face and run left to right. */
+.data {
+  font-family: var(--font-data);
+  unicode-bidi: isolate;
+  direction: ltr;
+}
+
+.overline {
+  font-family: var(--t-font-ui);
+  font-weight: 600;
+  font-size: var(--type-caps-size);
+  line-height: var(--type-caps-leading);
+  letter-spacing: var(--track-caps);
+  text-transform: var(--caps-transform);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
