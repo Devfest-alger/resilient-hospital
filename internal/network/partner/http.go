@@ -3,6 +3,9 @@ package partner
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/Devfest-alger/resilient-hospital/internal/audit"
+	"github.com/Devfest-alger/resilient-hospital/internal/hospital"
 	"io"
 	"log/slog"
 	"net/http"
@@ -48,7 +51,7 @@ func (s *Server) reply(w http.ResponseWriter, v any, err error) {
 			code, message = http.StatusConflict, "Not accepted for this patient."
 		case errors.Is(err, shared.ErrNoFile), errors.Is(err, quarantine.ErrNotFound):
 			code, message = http.StatusNotFound, "Not found."
-		case errors.Is(err, quarantine.ErrInvalid):
+		case errors.Is(err, quarantine.ErrInvalid), errors.Is(err, hospital.ErrInvalid):
 			code, message = http.StatusBadRequest, "Invalid decision."
 		default:
 			logger := s.Logger
@@ -123,7 +126,18 @@ func (s *Server) held(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.Partners.Held.PendingPage(r.Context(), limit, offset)
 	// A held payload is the partner's signed result, readable medical
-	// content: shown only to staff who can share, never logged.
+	// content: shown only to staff who can share, its content never logged.
+	// The read itself is (law 25-11, art. 41 bis 3): no line, no list.
+	if err == nil {
+		by, _ := staff.Signed(r.Context())
+		var reason string
+		if reason, err = hospital.Reason(r, by); err == nil {
+			if s.Partners.record(r.Context(), by.ID, roles(by), "", "view", audit.Allowed,
+				fmt.Sprintf("partner results held, page from %d (%s)", offset, reason)) != nil {
+				err = ErrRefused
+			}
+		}
+	}
 	s.reply(w, out, err)
 }
 func (s *Server) decide(w http.ResponseWriter, r *http.Request) {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -723,6 +724,9 @@ func (s *Service) requestRoutes(mux *http.ServeMux) {
 			return
 		}
 		list, err := s.Box(r.Context(), dept, r.URL.Query().Get("box"))
+		if err == nil {
+			err = s.viewed(r, "", fmt.Sprintf("requests of %s, %d listed", dept, len(list)))
+		}
 		if err != nil {
 			s.fail(w, err)
 			return

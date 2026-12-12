@@ -67,15 +67,27 @@ func TestAReadWritesOneLineWithItsReason(t *testing.T) {
 		t.Fatalf("typed reason: %d %v", w.Code, got[len(got)-1])
 	}
 	// A reason on two lines, or too long, is refused, and nothing is sent.
-	for _, bad := range []string{"line one\nline two", strings.Repeat("x", 201)} {
+	// Control and format characters, separators: a right-to-left override
+	// (U+202E) would reorder the text on screen.
+	for _, bad := range []string{"line one\nline two", strings.Repeat("x", 201), "invented \u202Etxet", "invented\u2028line", "a\u2066b", "zero\u200bwidth"} {
 		r := httptest.NewRequest("GET", "/api/patients/"+id, nil)
 		r.AddCookie(clerk.cookie)
 		r.Header[ReasonHeader] = []string{bad}
 		w := httptest.NewRecorder()
 		clerk.h.ServeHTTP(w, r)
 		if out, _ := io.ReadAll(w.Body); w.Code != http.StatusBadRequest || strings.Contains(string(out), "Amina") {
-			t.Errorf("reason %q: %d %s", bad[:10], w.Code, out)
+			t.Errorf("reason %+q: %d %s", bad, w.Code, out)
 		}
+	}
+	// 200 characters, not bytes: an Arabic reason gets as many as a French one.
+	arabic := strings.Repeat("ب", 200)
+	r = httptest.NewRequest("GET", "/api/patients/"+id, nil)
+	r.AddCookie(clerk.cookie)
+	r.Header.Set(ReasonHeader, arabic)
+	w = httptest.NewRecorder()
+	clerk.h.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Errorf("200 Arabic characters: %d", w.Code)
 	}
 	// A search is a read too: one line, without a patient.
 	n0 := len(views(t, n))
@@ -102,5 +114,34 @@ func TestNoAuditLineNoRead(t *testing.T) {
 		if code != http.StatusServiceUnavailable || strings.Contains(body, "Amina") {
 			t.Errorf("%s with no audit: %d %s", path, code, body)
 		}
+	}
+}
+
+// Lists of patients are reads too: one line per list, with the count.
+func TestListsAreLogged(t *testing.T) {
+	n := whole(t)
+	nurse := signIn(t, n, "nurse-1", staff.RoleIn{Role: "nurse", Department: "maternity"})
+	surgeon := signIn(t, n, "surgeon-1", staff.RoleIn{Role: "nurse", Department: "surgery"})
+	for _, c := range []struct {
+		who  *client
+		path string
+		want string
+	}{
+		{nurse, "/api/requests?department=maternity&box=out", "requests of maternity, 0 listed (care: nurse in maternity)"},
+		{nurse, "/api/stays?department=maternity", "stays of maternity, 0 listed (care: nurse in maternity)"},
+		{nurse, "/api/beds", "beds, with the patients in them (care: nurse in maternity)"},
+		{surgeon, "/api/rooms?department=surgery", "rooms of surgery, 0 listed (care: nurse in surgery)"},
+	} {
+		before := len(views(t, n))
+		if code, body := c.who.do("GET", c.path, ""); code != 200 {
+			t.Fatalf("%s: %d %s", c.path, code, body)
+		}
+		if got := views(t, n)[before:]; len(got) != 1 || got[0][1] != c.want {
+			t.Errorf("%s: %v", c.path, got)
+		}
+	}
+	n.trail.Close()
+	if code, _ := nurse.do("GET", "/api/stays?department=maternity", ""); code != http.StatusServiceUnavailable {
+		t.Errorf("list with no audit: %d", code)
 	}
 }

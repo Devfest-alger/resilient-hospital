@@ -55,9 +55,12 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	for _, x := range p.Roles {
 		roles = append(roles, x.Role)
 	}
-	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
-	if len(reason) > 200 {
-		reason = ""
+	// The same header as every read: never in the address, which lands in
+	// logs and browser history.
+	reason, err := hospital.TypedReason(r)
+	if err != nil {
+		s.fail(w, err)
+		return
 	}
 	// Without a reason, the audit records the refusal and says no.
 	if _, err := s.Audit.Append(ctx, audit.Record{Who: p.ID, Role: strings.Join(roles, ", "), Patient: patient,

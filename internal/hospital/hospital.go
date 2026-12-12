@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/audit"
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
@@ -196,16 +197,28 @@ const ReasonHeader = "X-Access-Reason"
 // refused (deny by default).
 var errNotRecorded = errors.New("the read could not be recorded")
 
-// Reason is why a person reads a patient's data: what they typed in
-// ReasonHeader, or else their care role. Control characters are refused, so a
-// typed reason cannot forge an audit line's layout.
-func Reason(r *http.Request, p staff.Person) (string, error) {
+// TypedReason is the reason a person typed, in ReasonHeader, or "". At most
+// 200 characters (not bytes: Arabic counts as French). Control and format
+// characters, line and paragraph separators are refused: a typed reason
+// cannot break an audit line, nor reorder the text on screen with
+// bidirectional overrides. A reason must not hold patient data: the
+// administrator reads it.
+func TypedReason(r *http.Request) (string, error) {
 	typed := strings.TrimSpace(r.Header.Get(ReasonHeader))
-	if typed != "" {
-		if len(typed) > 200 || strings.ContainsFunc(typed, unicode.IsControl) {
-			return "", fmt.Errorf("%w: %s: at most 200 characters, one line", ErrInvalid, ReasonHeader)
-		}
-		return typed, nil
+	if utf8.RuneCountInString(typed) > 200 || !utf8.ValidString(typed) || strings.ContainsFunc(typed, func(c rune) bool {
+		return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+	}) {
+		return "", fmt.Errorf("%w: %s: at most 200 characters, one line, no formatting characters", ErrInvalid, ReasonHeader)
+	}
+	return typed, nil
+}
+
+// Reason is why a person reads a patient's data: what they typed (see
+// TypedReason), or else their care role.
+func Reason(r *http.Request, p staff.Person) (string, error) {
+	typed, err := TypedReason(r)
+	if err != nil || typed != "" {
+		return typed, err
 	}
 	var roles []string
 	for _, role := range p.Roles {

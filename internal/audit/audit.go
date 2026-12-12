@@ -28,8 +28,11 @@ import (
 )
 
 const (
-	label     = "resilient-hospital/audit/v1"
-	maxField  = 256
+	label    = "resilient-hospital/audit/v1"
+	maxField = 256
+	// A reason holds what was read and up to 200 typed characters, in any
+	// script: four bytes each at most, and the part saying what was read.
+	maxReason = 1024
 	maxRecips = 16
 )
 
@@ -128,10 +131,13 @@ func (r Record) validate() error {
 	if len(r.Recipients) > maxRecips {
 		return fmt.Errorf("%w: too many recipients", ErrInvalid)
 	}
-	for _, v := range append([]string{r.Who, r.Role, r.Patient, r.Action, r.Reason}, r.Recipients...) {
+	for _, v := range append([]string{r.Who, r.Role, r.Patient, r.Action}, r.Recipients...) {
 		if len(v) > maxField {
 			return fmt.Errorf("%w: a field is too long", ErrInvalid)
 		}
+	}
+	if len(r.Reason) > maxReason {
+		return fmt.Errorf("%w: the reason is too long", ErrInvalid)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -623,6 +624,9 @@ func (s *Service) stayRoutes(mux *http.ServeMux) {
 			return
 		}
 		list, err := s.Stays(r.Context(), dept)
+		if err == nil {
+			err = s.viewed(r, "", fmt.Sprintf("stays of %s, %d listed", dept, len(list)))
+		}
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -655,6 +659,9 @@ func (s *Service) stayRoutes(mux *http.ServeMux) {
 	})))
 	mux.Handle("GET /api/beds", s.staff.Require(staff.ReadIdentity, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got, err := s.Beds(r.Context())
+		if err == nil {
+			err = s.viewed(r, "", "beds, with the patients in them")
+		}
 		if err != nil {
 			s.fail(w, err)
 			return

@@ -47,8 +47,9 @@ line 17 "Partner access" network/partner 'TestAGrantCoversOneKindOfWork|TestAPar
 line 18 "Test page (demo only)" testpage 'TestReceivedTextIsNeverHTML|TestTheSwitchOnlyWithDemo|TestAnotherSiteCannotAct|TestOnlyKnownHostNames'
 line L "Law 25-11, 41 bis 3: the log" audit 'TestDeniedAttemptIsRecorded|TestProgramCannotEditOrDelete|TestViewWithoutReasonIsRefusedAndRecorded|TestCompareNamesAnEditedLine'
 line L "Law 25-11, 41 bis 3: refusals logged" network/shared 'TestRefusedReadIsAudited'
-line L "Law 25-11, 41 bis 3: each read logged" hospital 'TestAReadWritesOneLineWithItsReason|TestNoAuditLineNoRead'
-line L "Law 25-11, 41 bis 3: shared file read logged" network/shared 'TestAllowedReadIsAudited'
+line L "Law 25-11, 41 bis 3: each read logged" hospital 'TestAReadWritesOneLineWithItsReason|TestListsAreLogged|TestNoAuditLineNoRead'
+line L "Law 25-11, 41 bis 3: shared file read logged" network/shared 'TestAllowedReadIsAudited|TestOnlyAnAuthorizedPersonExports'
+line L "Law 25-11, 41 bis 3: partner results read logged" network/partner 'TestStaffRelayWorkflow'
 line L "Law 25-11, 3: NIN code (weak pseudonymisation)" network/shared 'TestARefusedEntryDoesNotTakeANIN'
 
 scan=$(go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... 2>&1 | tail -1)
