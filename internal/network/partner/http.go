@@ -3,11 +3,14 @@ package partner
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 
+	"github.com/Devfest-alger/resilient-hospital/internal/audit"
+	"github.com/Devfest-alger/resilient-hospital/internal/hospital"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/shared"
 	"github.com/Devfest-alger/resilient-hospital/internal/quarantine"
 	"github.com/Devfest-alger/resilient-hospital/internal/staff"
@@ -36,12 +39,20 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	}
 }
 
+// errNotRecorded: a read could not be written to the audit, so nothing is
+// sent, as on every other read (503).
+var errNotRecorded = errors.New("the read could not be recorded")
+
 func (s *Server) reply(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		code, message := http.StatusInternalServerError, "Something went wrong."
 		switch {
+		case errors.Is(err, errNotRecorded):
+			code, message = http.StatusServiceUnavailable, "This read could not be written to the audit, so nothing is shown."
+		case errors.Is(err, hospital.ErrInvalid):
+			code, message = http.StatusBadRequest, "Invalid reason: "+hospital.ReasonHeader+", percent-encoded, at most 200 characters, one line."
 		case errors.Is(err, ErrRefused):
 			code, message = http.StatusForbidden, "Refused."
 		case errors.Is(err, ErrNotAccepted), errors.Is(err, quarantine.ErrMismatch), errors.Is(err, quarantine.ErrNoOpenOrder), errors.Is(err, quarantine.ErrAlreadyDecided):
@@ -123,7 +134,18 @@ func (s *Server) held(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.Partners.Held.PendingPage(r.Context(), limit, offset)
 	// A held payload is the partner's signed result, readable medical
-	// content: shown only to staff who can share, never logged.
+	// content: shown only to staff who can share, its content never logged.
+	// The read itself is (law 25-11, art. 41 bis 3): no line, no list.
+	if err == nil {
+		by, _ := staff.Signed(r.Context())
+		var reason string
+		if reason, err = hospital.Reason(r, by); err == nil {
+			if s.Partners.record(r.Context(), by.ID, roles(by), "", "view", audit.Allowed,
+				fmt.Sprintf("partner results held, page from %d (%s)", offset, reason)) != nil {
+				err = errNotRecorded
+			}
+		}
+	}
 	s.reply(w, out, err)
 }
 func (s *Server) decide(w http.ResponseWriter, r *http.Request) {

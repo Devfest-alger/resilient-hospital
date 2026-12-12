@@ -1,0 +1,272 @@
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-6) var(--gutter);
+}
+
+/* 00 to 09: where we are, and a way to jump. */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.step,
+.stepOn {
+  min-width: 34px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-surface);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.step:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-text-primary);
+}
+
+.stepOn {
+  composes: step;
+  border-color: var(--color-text-primary);
+  background: var(--color-text-primary);
+  color: var(--color-text-inverse);
+}
+
+/* The connection banner, as on the screens (Figma 104:909). Its slot keeps
+   its height so the map does not jump. */
+.bannerSlot {
+  min-height: 44px;
+}
+
+.banner,
+.bannerBack {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-4);
+  background: var(--color-status-warning-signal);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  letter-spacing: var(--track-caps);
+  text-transform: var(--caps-transform);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.bannerBack {
+  background: var(--color-status-success-solid);
+  color: var(--color-text-inverse);
+}
+
+.bannerBack img {
+  filter: invert(1);
+}
+
+.bannerText {
+  unicode-bidi: plaintext;
+}
+
+.mapSlot {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-height: 92px;
+}
+
+.panel {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-surface);
+  border-top: 2px solid var(--color-text-primary);
+}
+
+.panelTitle {
+  color: var(--color-text-muted);
+}
+
+.voters {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.voterOn,
+.voterOff {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-weight: 700;
+  font-family: var(--font-latin);
+  background: var(--color-text-primary);
+  color: var(--color-text-inverse);
+}
+
+.voterOff {
+  background: transparent;
+  color: var(--color-text-muted);
+  box-shadow: inset 0 0 0 2px var(--color-border-default);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.big {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+.counter {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-weight: 600;
+}
+
+.zero {
+  font-size: 20px;
+  color: var(--color-status-success-solid);
+}
+
+/* The legend: what a line and a dot mean. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-muted);
+}
+
+.legendLan,
+.legendInternet,
+.legendRequest {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.legendLan::before,
+.legendInternet::before {
+  content: '';
+  width: 28px;
+  border-top: 2px solid var(--color-text-primary);
+}
+
+.legendInternet::before {
+  border-top-style: dashed;
+}
+
+.legendRequest::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--blue-700);
+}
+
+/* Under 900 px the stage sits above the story: everything gets compact. */
+@media (max-width: 899px) {
+  .stage {
+    gap: var(--space-2);
+    height: auto;
+    padding: var(--space-2) var(--gutter) var(--space-3);
+  }
+
+  .steps {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .step,
+  .stepOn {
+    flex: none;
+    min-width: 30px;
+    height: 26px;
+    font-size: 12px;
+  }
+
+  .bannerSlot {
+    min-height: 0;
+  }
+
+  .banner,
+  .bannerBack {
+    padding: 6px var(--space-3);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .mapSlot svg {
+    max-height: 40vh;
+  }
+
+  .panels {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    min-height: 0;
+  }
+
+  .panel {
+    flex: 1 1 0;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .voterOn,
+  .voterOff {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+
+  .state,
+  .counter {
+    font-size: 13px;
+  }
+
+  .big {
+    font-size: 16px;
+    line-height: 20px;
+  }
+
+  .zero {
+    font-size: 16px;
+  }
+
+  .small,
+  .legend {
+    display: none;
+  }
+}

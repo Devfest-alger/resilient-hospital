@@ -3,10 +3,13 @@ package shared
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -175,5 +178,113 @@ func TestNothingLeavesWithoutPressingShare(t *testing.T) {
 	}
 	if status, _ := doctor.call(http.MethodPost, "/api/shared/"+p.ID+"/settle", map[string]any{"text": "x"}); status != http.StatusBadRequest {
 		t.Errorf("settle with no dispute: %d", status)
+	}
+}
+
+// Attack 1 of #18: a hospital without access asks for the file. It is refused,
+// and the refusal is in its audit: who asked, for which file.
+func TestRefusedReadIsAudited(t *testing.T) {
+	ctx := context.Background()
+	l, h := network(t)
+	data := t.TempDir()
+	n, err := node.Open(ctx, &config.Config{Hospital: "B", Gateway: true, Departments: config.Departments, Data: data}, nil, node.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { n.Close() })
+	if err := n.Staff.First(ctx, "admin-001", "Invented Admin", "admin invented 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Staff.Save(ctx, "admin-001", staff.Account{ID: "doctor-1", Name: "Invented doctor",
+		Roles: []staff.RoleIn{{Role: "doctor", Department: "maternity"}}}, "doctor invented 1", false); err != nil {
+		t.Fatal(err)
+	}
+	b, err := New(h["B"].keys, l, h["B"].members, n.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const nin = "109990000000000077"
+	file, _, err := h["A"].Open(ctx, "doctor-9", Patient{NameFR: "Invented Patient", Sex: "F", BirthYear: 1999}, nin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := n.Hospital.Register(ctx, "doctor-1", hospital.Identity{NameFR: "Invented Patient", Sex: "F", BirthDate: "1999-01-01", NIN: nin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	n.Staff.Routes(mux)
+	(&Server{Files: b, DB: n.DB, Staff: n.Staff, Hospital: n.Hospital, Audit: n.Audit}).Routes(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	doctor := signIn(t, srv.URL, "doctor-1", "doctor invented 1")
+	if status, _ := doctor.call(http.MethodGet, "/api/shared/"+p.ID, nil); status != http.StatusForbidden {
+		t.Fatalf("read without access: %d", status)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(data, node.AuditFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var who string
+	err = db.QueryRowContext(ctx, `SELECT who FROM audit_log WHERE action = 'file.read' AND decision = 'denied' AND reason = ?`, "no access to "+file).Scan(&who)
+	if err != nil || who != "doctor-1" {
+		t.Fatalf("no audit line for the refusal: %q %v", who, err)
+	}
+}
+
+// Law 25-11, art. 41 bis 3: an allowed read of the shared file is in the
+// audit too, with its reason; with no audit, nothing is sent.
+func TestAllowedReadIsAudited(t *testing.T) {
+	ctx := context.Background()
+	l, h := network(t)
+	data := t.TempDir()
+	n, err := node.Open(ctx, &config.Config{Hospital: "A", Gateway: true, Departments: config.Departments, Data: data}, nil, node.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { n.Close() })
+	if err := n.Staff.First(ctx, "admin-001", "Invented Admin", "admin invented 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Staff.Save(ctx, "admin-001", staff.Account{ID: "doctor-1", Name: "Invented doctor",
+		Roles: []staff.RoleIn{{Role: "doctor", Department: "maternity"}}}, "doctor invented 1", false); err != nil {
+		t.Fatal(err)
+	}
+	b, err := New(h["A"].keys, l, h["A"].members, n.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const nin = "109990000000000077"
+	file, _, err := b.Open(ctx, "doctor-9", Patient{NameFR: "Invented Patient", Sex: "F", BirthYear: 1999}, nin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := n.Hospital.Register(ctx, "doctor-1", hospital.Identity{NameFR: "Invented Patient", Sex: "F", BirthDate: "1999-01-01", NIN: nin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	n.Staff.Routes(mux)
+	(&Server{Files: b, DB: n.DB, Staff: n.Staff, Hospital: n.Hospital, Audit: n.Audit, Logger: slog.New(slog.DiscardHandler)}).Routes(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	doctor := signIn(t, srv.URL, "doctor-1", "doctor invented 1")
+	if status, out := doctor.call(http.MethodGet, "/api/shared/"+p.ID, nil); status != http.StatusOK {
+		t.Fatalf("read with access: %d %v", status, out)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(data, node.AuditFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var who string
+	err = db.QueryRowContext(ctx, `SELECT who FROM audit_log WHERE action = 'view' AND decision = 'allowed' AND patient = ? AND reason = ?`, p.ID, "shared file "+file+" (care: doctor in maternity)").Scan(&who)
+	if err != nil || who != "doctor-1" {
+		t.Fatalf("no audit line for the read: %q %v", who, err)
+	}
+	n.Audit.Close()
+	if status, out := doctor.call(http.MethodGet, "/api/shared/"+p.ID, nil); status != http.StatusServiceUnavailable || out["data"] != nil {
+		t.Fatalf("read with no audit: %d %v", status, out)
 	}
 }

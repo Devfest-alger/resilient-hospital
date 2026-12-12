@@ -1,0 +1,343 @@
+.sandbox {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 56px);
+  min-height: 560px;
+}
+
+/* The toolbar: templates, tools, the clock. Buttons as on the screens
+   (Figma "Button" 47:533): ink primary, ink outline secondary. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--gutter);
+  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text-muted);
+}
+
+.field select,
+.form select {
+  height: 34px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-bg-surface);
+  font: inherit;
+  font-size: 14px;
+  color: var(--color-text-primary);
+}
+
+.tool,
+.toolOn,
+.primary,
+.secondary,
+.danger,
+.ghost {
+  height: 34px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-bg-surface);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.tool:hover {
+  border-color: var(--color-text-primary);
+}
+
+.toolOn {
+  border-color: var(--color-text-primary);
+  background: var(--color-text-primary);
+  color: var(--color-text-inverse);
+}
+
+.primary {
+  border-color: var(--color-action-primary);
+  background: var(--color-action-primary);
+  color: var(--color-text-inverse);
+}
+
+.secondary {
+  border: 1.5px solid var(--color-text-primary);
+}
+
+.danger {
+  border-color: var(--color-action-danger);
+  background: var(--color-action-danger);
+  color: var(--color-text-inverse);
+}
+
+.ghost {
+  border-color: transparent;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.primary:disabled,
+.danger:disabled {
+  border-color: var(--color-bg-disabled);
+  background: var(--color-bg-disabled);
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 34px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.clock {
+  min-width: 76px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 34px;
+}
+
+.notice,
+.noticeRefused {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--gutter);
+  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border-default);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.noticeRefused {
+  background: var(--red-100);
+  color: var(--color-status-danger-fg);
+}
+
+/* The canvas, then the side column on the ending side. */
+.body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  min-height: 0;
+}
+
+.canvasSlot {
+  min-width: 0;
+  min-height: 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-3);
+  overflow-y: auto;
+  background: var(--color-bg-page);
+  border-inline-start: 1px solid var(--color-border-default);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-surface);
+  border-top: 2px solid var(--color-text-primary);
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.panelTitle {
+  color: var(--color-text-muted);
+}
+
+.sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-default);
+  color: var(--color-text-muted);
+}
+
+.form .primary {
+  align-self: flex-start;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+.help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-secondary);
+}
+
+.counters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--color-border-default);
+  border: 1px solid var(--color-border-default);
+}
+
+.counters p {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg-surface);
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.counters strong {
+  font-size: 20px;
+  line-height: 24px;
+  color: var(--color-text-primary);
+}
+
+.counters .zero {
+  color: var(--color-status-success-solid);
+}
+
+.list,
+.log,
+.queueList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: 6px;
+  border-bottom: 1px solid var(--color-border-default);
+  font-size: 13px;
+}
+
+.entryState {
+  flex: 1;
+  font-weight: 600;
+}
+
+.voters {
+  color: var(--color-text-muted);
+}
+
+.queueList li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: 3px;
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.queueAlarm {
+  color: var(--color-status-danger-fg) !important;
+  font-weight: 600;
+}
+
+.logPanel {
+  flex: 1 0 auto;
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: var(--space-2);
+  padding-block: 4px;
+  border-bottom: 1px solid var(--color-border-default);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-secondary);
+}
+
+.log li > span:first-child {
+  color: var(--color-text-muted);
+}
+
+.log_alarm {
+  color: var(--color-status-danger-fg) !important;
+  font-weight: 600;
+}
+
+.log_agreed {
+  color: var(--color-status-success-solid) !important;
+  font-weight: 600;
+}
+
+.log_wait {
+  color: var(--blue-800) !important;
+}
+
+/* Under 900 px: the canvas on top, the panels under it. */
+@media (max-width: 899px) {
+  .sandbox {
+    height: auto;
+  }
+
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .canvasSlot {
+    height: 62vh;
+  }
+
+  .side {
+    overflow: visible;
+    border-inline-start: 0;
+    border-top: 1px solid var(--color-border-default);
+  }
+}

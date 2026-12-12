@@ -35,6 +35,9 @@ type Config struct {
 	Actions string `yaml:"actions"`
 	// Screens are the gateways' screens, read for their departments' status.
 	Screens map[string]Screen `yaml:"screens"`
+	// Page is the folder of the built simulation screen (story/dist, #121),
+	// served at / beside the API. Empty: no page, the API alone.
+	Page string `yaml:"page"`
 }
 
 // Screen is one hospital's screens on this computer.
@@ -102,6 +105,9 @@ func ParseConfig(raw []byte, dir string) (*Config, error) {
 		}
 		s.CA = resolve(dir, s.CA)
 		c.Screens[h] = s
+	}
+	if c.Page != "" {
+		c.Page = resolve(dir, c.Page)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

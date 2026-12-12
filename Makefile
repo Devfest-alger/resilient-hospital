@@ -1,4 +1,4 @@
-.PHONY: build test web up down check stop-b start-b reset demo-core scenario scenarios
+.PHONY: build test web up down check stop-b start-b reset demo-core attacks scenario scenarios
 
 # The three hospitals. Paths in the second file start from the first's folder.
 COMPOSE = podman compose -f demo/hospital-a/compose.yaml -f demo/network/compose.yaml
@@ -39,6 +39,11 @@ reset:
 # Follow it at http://127.0.0.1:8081/side.html.
 demo-core:
 	./demo/core1.sh
+
+# The eight attacks of #18, on the running hospitals: each must fail.
+# Results in docs/attacks-results.md.
+attacks:
+	./demo/attacks/run.sh
 
 # Replay a demo failure through the running simulator (#122): make scenario name=hospital-outage
 scenario:

@@ -5,6 +5,9 @@ demo: true
 listen: "127.0.0.1:18900"   # 127.0.0.1 only, nothing else is accepted
 compose: [../hospital-a/compose.yaml, ../network/compose.yaml]
 actions: generated/actions.jsonl   # every action with its time, for the report (#123)
+# The simulation screen (#121), served at http://127.0.0.1:18900/ beside the
+# API. Build it first: cd story && npm run build. Missing: the API alone.
+page: ../../story/dist
 # Each gateway's screens, read for its departments' status (no sign-in needed).
 screens:
   A: { url: "https://127.0.0.1:18080", ca: ../hospital-a/generated/ca.pem }

@@ -374,6 +374,9 @@ func (s *Service) allergySummary(ctx context.Context, patient string) (Allergies
 func (s *Service) careRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/patients/{id}/care", s.staff.Require(staff.ReadClinical, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Care(r.Context(), r.PathValue("id"))
+		if err == nil {
+			err = s.viewed(r, r.PathValue("id"), "care")
+		}
 		if err != nil {
 			s.fail(w, err)
 			return

@@ -80,7 +80,12 @@ INSERT OR IGNORE INTO applied (one, log_index) VALUES (1, 0);`); err != nil {
 // the entries it already holds.
 func (e *entries) upgrade() error {
 	var version int
-	if err := e.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= 1 {
+	if err := e.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version >= 1 {
+		// Tables the rules gained later (#179): IF NOT EXISTS, at every start.
+		_, err := e.db.Exec(rules.Schema)
 		return err
 	}
 	tx, err := e.db.Begin()

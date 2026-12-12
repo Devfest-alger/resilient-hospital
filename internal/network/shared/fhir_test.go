@@ -302,9 +302,13 @@ func TestOnlyAnAuthorizedPersonExports(t *testing.T) {
 	if status, out := doctor.call(http.MethodPost, "/api/shared/"+p.ID+"/entries", ShareIn{Type: "summary", Text: "invented summary"}); status != http.StatusOK {
 		t.Fatalf("share: %d %v", status, out)
 	}
-	get := func(s screen, query string) (int, string, []byte) {
+	get := func(s screen, reason string) (int, string, []byte) {
 		t.Helper()
-		res, err := s.client.Get(srv.URL + "/api/shared/" + p.ID + "/fhir" + query)
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/shared/"+p.ID+"/fhir", nil)
+		if reason != "" {
+			req.Header.Set(hospital.ReasonHeader, reason)
+		}
+		res, err := s.client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -312,13 +316,17 @@ func TestOnlyAnAuthorizedPersonExports(t *testing.T) {
 		body, _ := io.ReadAll(res.Body)
 		return res.StatusCode, res.Header.Get("Content-Type"), body
 	}
-	if status, _, _ := get(admin, "?reason=invented"); status != http.StatusForbidden {
+	if status, _, _ := get(admin, "invented"); status != http.StatusForbidden {
 		t.Errorf("the administrator exported: %d", status)
 	}
 	if status, _, _ := get(doctor, ""); status != http.StatusBadRequest {
 		t.Errorf("no reason: %d", status)
 	}
-	status, kind, body := get(doctor, "?reason=invented+transfer")
+	// In the address it is ignored: it would land in logs and history.
+	if res, err := doctor.client.Get(srv.URL + "/api/shared/" + p.ID + "/fhir?reason=invented"); err != nil || res.StatusCode != http.StatusBadRequest {
+		t.Errorf("reason in the address: %v %v", res.StatusCode, err)
+	}
+	status, kind, body := get(doctor, "invented transfer")
 	if status != http.StatusOK || kind != "application/fhir+json" {
 		t.Fatalf("export: %d %s %s", status, kind, body)
 	}
@@ -336,7 +344,7 @@ func TestOnlyAnAuthorizedPersonExports(t *testing.T) {
 		db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = 'export' AND patient = ? AND decision = ?`, p.ID, decision).Scan(&n)
 		return
 	}
-	if count("allowed") != 1 || count("denied") != 1 {
+	if count("allowed") != 1 || count("denied") != 2 { // no reason; a reason only in the address
 		t.Errorf("export lines: %d allowed, %d denied", count("allowed"), count("denied"))
 	}
 }

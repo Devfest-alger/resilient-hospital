@@ -62,6 +62,15 @@ export function seed(now = Date.now()): Tables {
     image_parts: [],
     rooms: [],
     room_cleanings: [],
+    outbox: [],
+    inbox: [],
+    shared_files: [],
+    shared_queue: [],
+    courier_bundles: [],
+    courier_messages: [],
+    courier_copies: [],
+    courier_parts: [],
+    courier_seen: [],
   }
 
   // --- staff: sign in with any of these numbers to see each role ---

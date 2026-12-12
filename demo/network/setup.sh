@@ -42,6 +42,7 @@ done
 hospital() {
 	podman run --rm --network none --user 0 --security-opt label=disable -v "$here/generated:/w" "$IMAGE" "$@"
 }
+. ../../scripts/firewall.sh
 enrol() {
 	# The demo keys are throwaway: drop the warning about drives without permissions.
 	../../scripts/enrol.sh "$@" 2>&1 >/dev/null | { grep -v 'WARNING: others can read' >&2 || true; }
@@ -49,7 +50,7 @@ enrol() {
 
 if [ ! -f generated/network.signed ]; then
 	n=0
-	draft=$'version: 1\nfounders: [A, B, C]\nmembers:'
+	draft=$'version: 1\nfounders: [A, B, C]\nrule: majority\nmembers:'
 	for H in A B C; do
 		n=$((n + 1))
 		rm -rf "generated/$H" "generated/authority-$H" "generated/$H.key"
@@ -109,7 +110,18 @@ if [ ! -f generated/pharmacy/host.crt ]; then
 fi
 cp generated/A/trusted.crt generated/pharmacy/trusted.crt
 
-# A and B are the lighthouses. Everyone knows where they are.
+# With LIGHTHOUSE=<public address> (the VPS), a public lighthouse and relay
+# lets laptops elsewhere join (scripts/join-laptop.sh). It has no group, so no
+# rule lets it in anywhere, and it forwards packets it cannot read.
+if [ -n "${LIGHTHOUSE:-}" ] && [ ! -f generated/lighthouse/host.crt ]; then
+	rm -rf generated/lighthouse
+	enrol key generated/lighthouse
+	enrol sign generated/authority-A generated/lighthouse/host.pub lighthouse 10.42.0.1 - generated/lighthouse/host.crt
+fi
+[ -z "${LIGHTHOUSE:-}" ] || cp generated/A/trusted.crt generated/lighthouse/trusted.crt
+
+# A and B are the lighthouses. Everyone knows where they are. With LIGHTHOUSE,
+# the public one is the only lighthouse (a lighthouse cannot ask another).
 config() { # hospital, true if lighthouse, other lighthouses
 	{
 		echo "pki: { ca: /etc/nebula/trusted.crt, cert: /etc/nebula/host.crt, key: /etc/nebula/host.key }"
@@ -117,23 +129,26 @@ config() { # hospital, true if lighthouse, other lighthouses
 		echo '  "10.42.1.1": ["10.89.44.11:4242"]'
 		echo '  "10.42.2.1": ["10.89.44.12:4242"]'
 		echo '  "10.42.3.1": ["10.89.44.13:4242"]'
+		if [ -n "${LIGHTHOUSE:-}" ]; then
+			echo '  "10.42.0.1": ["10.89.44.10:4242"]'
+			echo "relay: { am_relay: $2, use_relays: true, relays: [\"10.42.0.1\"] }"
+		fi
 		echo "lighthouse: { am_lighthouse: $2, hosts: [$3] }"
 		echo 'listen: { host: 0.0.0.0, port: 4242 }'
 		echo 'tun: { dev: nebula1 }'
 		echo 'firewall:'
 		echo '  outbound: [{ port: any, proto: any, host: any }]'
-		# Deny by default. Hospitals reach 8443, and may ping. Pharmacies,
-		# laboratories and clinics get their own ports when something listens
-		# on them: until then, nothing. One group per rule: several would mean
-		# "all of them".
-		echo '  inbound:'
-		echo '    - { port: 8443, proto: tcp, group: hospital }'
-		echo '    - { port: any, proto: icmp, group: hospital }'
+		inbound_rules # scripts/firewall.sh
 	} >"generated/$1/config.yml"
 }
-config A true ''
-config B true ''
-config C false '"10.42.1.1", "10.42.2.1"'
-config pharmacy false '"10.42.1.1", "10.42.2.1"'
+if [ -n "${LIGHTHOUSE:-}" ]; then
+	for h in A B C pharmacy; do config "$h" false '"10.42.0.1"'; done
+	config lighthouse true ''
+else
+	config A true ''
+	config B true ''
+	config C false '"10.42.1.1", "10.42.2.1"'
+	config pharmacy false '"10.42.1.1", "10.42.2.1"'
+fi
 
 echo "Three hospitals are ready."

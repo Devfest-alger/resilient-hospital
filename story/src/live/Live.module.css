@@ -1,0 +1,164 @@
+/* The Live tab (#121): the sandbox's layout (Sandbox.module.css) with a
+   connection line on top and a filtered event timeline on the side. */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
+  padding: var(--space-3) var(--gutter);
+  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.on,
+.off {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.off {
+  color: var(--color-status-danger-fg);
+}
+
+.small {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.missing {
+  display: grid;
+  place-items: start center;
+  padding: var(--space-12) var(--gutter);
+}
+
+.missing section {
+  max-width: 620px;
+}
+
+.code {
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border-default);
+  font-family: var(--font-data);
+  font-size: 13px;
+  line-height: 20px;
+  direction: ltr;
+  text-align: left;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chip,
+.chipOn {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-surface);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.chipOn {
+  border-color: var(--color-text-primary);
+  background: var(--color-text-primary);
+  color: var(--color-text-inverse);
+}
+
+.events {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.events li {
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.event {
+  /* The system's own lines, in English: always left to right. */
+  direction: ltr;
+  display: grid;
+  grid-template-columns: 62px 84px 1fr;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: start;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.event:hover {
+  background: var(--color-bg-hover);
+}
+
+.kind {
+  font-family: var(--font-data);
+  color: var(--color-text-muted);
+}
+
+.what {
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  direction: ltr;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-bg-page);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.detail div {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: var(--space-2);
+}
+
+.detail dt {
+  color: var(--color-text-muted);
+}
+
+.detail dd {
+  margin: 0;
+  font-family: var(--font-data);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The alarms of the timeline, as on the screens. */
+.type_refusal .event {
+  color: var(--color-status-danger-fg);
+}
+
+.type_reachability .event,
+.type_queue .event {
+  color: var(--blue-800);
+}
+
+.type_agreement .event,
+.type_leader .event {
+  color: var(--color-status-success-solid);
+}

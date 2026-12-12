@@ -11,6 +11,7 @@ import { ago } from './seed'
 type Both = Record<Language, string>
 
 export interface Hospital {
+  letter: string // the hospital's name in the signed list: A, B, C
   name: Both
   kind: Both // EHS, CHU…
   reachable: boolean
@@ -45,8 +46,8 @@ const CUT_MINUTES = 20
 export function mockHospitals(): Hospital[] {
   const since = ago(CUT_MINUTES)
   return [
-    { name: { fr: 'Hôpital B', ar: 'مستشفى B' }, kind: { fr: 'EHS', ar: 'متخصص' }, reachable: false, unreachable_since: since, last_heard: since, waiting: 3 },
-    { name: { fr: 'Hôpital C', ar: 'مستشفى C' }, kind: { fr: 'CHU', ar: 'جامعي' }, reachable: false, unreachable_since: since, last_heard: since, waiting: 3 },
+    { letter: 'B', name: { fr: 'Hôpital B', ar: 'مستشفى B' }, kind: { fr: 'EHS', ar: 'متخصص' }, reachable: false, unreachable_since: since, last_heard: since, waiting: 3 },
+    { letter: 'C', name: { fr: 'Hôpital C', ar: 'مستشفى C' }, kind: { fr: 'CHU', ar: 'جامعي' }, reachable: false, unreachable_since: since, last_heard: since, waiting: 3 },
   ]
 }
 
