@@ -1,4 +1,4 @@
-.PHONY: build test web up down check stop-b start-b
+.PHONY: build test web up down check stop-b start-b reset demo-core
 
 # The three hospitals. Paths in the second file start from the first's folder.
 COMPOSE = podman compose -f demo/hospital-a/compose.yaml -f demo/network/compose.yaml
@@ -14,9 +14,7 @@ test:
 	go test -race ./...
 
 up:
-	./demo/network/setup.sh
-	$(COMPOSE) up -d --force-recreate # so changed Nebula rules are loaded
-	./demo/network/check.sh
+	./demo/up.sh
 
 down:
 	$(COMPOSE) down
@@ -33,3 +31,11 @@ stop-b:
 start-b:
 	$(COMPOSE) start b-gateway
 	$(COMPOSE) start b-nebula
+
+reset:
+	./demo/reset.sh
+
+# Core 1 demo (#10): starts the hospitals, then the whole story, with a report.
+# Follow it at http://127.0.0.1:8081/side.html.
+demo-core:
+	./demo/core1.sh

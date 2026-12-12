@@ -78,6 +78,10 @@ func (s *Service) Require(a Action, next http.Handler) http.Handler {
 	})
 }
 
+// SignedIn runs next only for a signed-in person, whatever their role: for
+// what is no medical data and no action, such as the network status.
+func (s *Service) SignedIn(next http.Handler) http.Handler { return s.signedIn(next.ServeHTTP) }
+
 func (s *Service) signedIn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		active := r.Method != http.MethodGet && r.Method != http.MethodHead

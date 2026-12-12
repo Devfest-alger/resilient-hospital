@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -256,6 +257,28 @@ func readSigningKey(path string) (string, ed25519.PrivateKey, error) {
 		return "", nil, fmt.Errorf("key file %s holds no signing key", path)
 	}
 	return k.Name, ed25519.NewKeyFromSeed(seed), nil
+}
+
+// readSealingKey reads the hospital's private sealing key: it opens what
+// other hospitals lock for it.
+func readSealingKey(path string) (hpke.PrivateKey, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var k keyFile
+	if err := yaml.Unmarshal(text, &k); err != nil {
+		return nil, fmt.Errorf("key file %s is not readable", path)
+	}
+	secret, err := base64.StdEncoding.DecodeString(k.SealingKey)
+	if err != nil {
+		return nil, fmt.Errorf("key file %s holds no sealing key", path)
+	}
+	key, err := envelope.KEM().NewPrivateKey(secret)
+	if err != nil {
+		return nil, fmt.Errorf("key file %s holds no sealing key", path)
+	}
+	return key, nil
 }
 
 func importList(data, file, fingerprint string, out io.Writer) error {

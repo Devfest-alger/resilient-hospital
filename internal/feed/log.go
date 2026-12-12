@@ -21,8 +21,16 @@ import (
 type Log struct {
 	db     *sql.DB
 	source string
-	now    func() time.Time
+	// first is the first seq of this life. A restored database keeps the
+	// events of the life it was saved in, below first: they are never served
+	// again under the new source.
+	first int64
+	now   func() time.Time
 }
+
+// firstKey in meta holds the first seq of the current life, once a node has
+// had more than one life on the same database.
+const firstKey = "first_seq"
 
 // maxLife bounds the random life number, so it stays exact in JavaScript.
 const maxLife = 1 << 31
@@ -43,7 +51,7 @@ func OpenLog(ctx context.Context, db *sql.DB, hospital, node string, now func() 
 	defer tx.Rollback()
 
 	meta := map[string]string{}
-	rows, err := tx.QueryContext(ctx, `SELECT key, value FROM meta WHERE key IN ('hospital', 'node', 'life')`)
+	rows, err := tx.QueryContext(ctx, `SELECT key, value FROM meta WHERE key IN ('hospital', 'node', 'life', ?)`, firstKey)
 	if err != nil {
 		return nil, err
 	}
@@ -62,11 +70,11 @@ func OpenLog(ctx context.Context, db *sql.DB, hospital, node string, now func() 
 
 	fresh := len(meta) == 0
 	if fresh {
-		n, err := rand.Int(rand.Reader, big.NewInt(maxLife-1))
+		life, err := randomLife(0)
 		if err != nil {
 			return nil, err
 		}
-		meta = map[string]string{"hospital": hospital, "node": node, "life": strconv.FormatInt(n.Int64()+1, 10)}
+		meta = map[string]string{"hospital": hospital, "node": node, "life": strconv.FormatInt(life, 10)}
 		for _, k := range []string{"hospital", "node", "life"} {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO meta (key, value) VALUES (?, ?)`, k, meta[k]); err != nil {
 				return nil, err
@@ -85,10 +93,72 @@ func OpenLog(ctx context.Context, db *sql.DB, hospital, node string, now func() 
 	if err != nil || life <= 0 {
 		return nil, fmt.Errorf("damaged life number %q", meta["life"])
 	}
+	first := int64(1)
+	if v, ok := meta[firstKey]; ok {
+		if first, err = strconv.ParseInt(v, 10, 64); err != nil || first <= 0 {
+			return nil, fmt.Errorf("damaged first number %q", v)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return &Log{db: db, source: Source(hospital, node, life), now: now}, nil
+	return &Log{db: db, source: Source(hospital, node, life), first: first, now: now}, nil
+}
+
+// randomLife returns a life number from 1 to maxLife-1, other than old.
+func randomLife(old int64) (int64, error) {
+	for {
+		n, err := rand.Int(rand.Reader, big.NewInt(maxLife-1))
+		if err != nil {
+			return 0, err
+		}
+		if life := n.Int64() + 1; life != old {
+			return life, nil
+		}
+	}
+}
+
+// NewLife gives a database that was restored from a backup a new life
+// number, before any node opens it. The siblings have already received
+// numbers after the backup from the old life: reusing them would make the
+// new events invisible. The events the database holds stay where they are,
+// and are not served again. A department node is also marked to recover,
+// from the gateway's copy, what it wrote after the backup.
+func NewLife(ctx context.Context, db *sql.DB) (source string, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var hospital, node, old string
+	for k, v := range map[string]*string{"hospital": &hospital, "node": &node, "life": &old} {
+		if err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, k).Scan(v); err != nil {
+			return "", fmt.Errorf("this database has no %s: %w", k, err)
+		}
+	}
+	oldLife, err := strconv.ParseInt(old, 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("damaged life number %q", old)
+	}
+	life, err := randomLife(oldLife)
+	if err != nil {
+		return "", err
+	}
+	var last int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&last); err != nil {
+		return "", err
+	}
+	set := map[string]string{"life": strconv.FormatInt(life, 10), firstKey: strconv.FormatInt(last+1, 10)}
+	if node != config.Gateway {
+		set[restoreKey] = "0"
+	}
+	for k, v := range set {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
+			return "", err
+		}
+	}
+	return Source(hospital, node, life), tx.Commit()
 }
 
 // Source is this feed's name, such as "A.maternity.7".
@@ -145,10 +215,11 @@ func (l *Log) Write(ctx context.Context, d Draft) (Event, error) {
 	return e, tx.Commit()
 }
 
-// Events returns this node's own events after seq, in order, up to limit.
+// Events returns this life's events after seq, in order, up to limit.
 func (l *Log) Events(ctx context.Context, after int64, limit int) ([]Event, error) {
 	rows, err := l.db.QueryContext(ctx,
-		`SELECT seq, id, type, at, by, "to", subject, data FROM events WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
+		`SELECT seq, id, type, at, by, "to", subject, data FROM events WHERE seq > ? ORDER BY seq LIMIT ?`,
+		max(after, l.first-1), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +261,7 @@ func (l *Log) Page(ctx context.Context, reader string, after int64, limit int) (
 	// still moves forward a block at a time.
 	rows, err := tx.QueryContext(ctx,
 		`SELECT seq, id, type, at, by, "to", subject, data FROM events WHERE seq > ? ORDER BY seq LIMIT ?`,
-		after, limit*4)
+		max(after, l.first-1), limit*4)
 	if err != nil {
 		return page, err
 	}

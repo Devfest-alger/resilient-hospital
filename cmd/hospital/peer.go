@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/hpke"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,7 +25,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/network/peer"
 )
 
-const peerUsage = "usage: hospital peer hello -config <file> -to <hospital>"
+const peerUsage = "usage: hospital peer hello -config <file> -to <hospital>\n" + messagesUsage
 
 // networkFile is the file the configuration's "network" points at, on the
 // gateway. Where other hospitals are, and who they are, comes from the signed
@@ -33,14 +36,33 @@ type networkFile struct {
 	// DepartmentsListen is where the department nodes reach this gateway. It is
 	// needed when there are any: the port is also the one hospitals use.
 	DepartmentsListen string `yaml:"departments_listen"`
+	// NINKey is the key of the NIN code (#41), base64, the same in every
+	// hospital and secret to them. Without it, no shared file.
+	NINKey string `yaml:"nin_key"`
+	// TestPage, if set, is where the test page listens (#24): a test tool,
+	// invented data only. Publish it on 127.0.0.1 alone.
+	TestPage string `yaml:"test_page"`
+	// TestPageSide lists the pages its /side shows, such as
+	// http://127.0.0.1:8081.
+	TestPageSide []string `yaml:"test_page_side"`
+	// Demo adds the test page's switch that cuts the network with the other
+	// hospitals. Off by default; never on a real hospital.
+	Demo bool `yaml:"demo"`
 }
 
 // gatewayNetwork is what a gateway needs to talk to other hospitals.
 type gatewayNetwork struct {
 	peer        *peer.Peer
+	sealing     hpke.PrivateKey
 	list        func() (*directory.List, error)
 	address     string // this hospital's own, from the signed list
 	departments string
+	keyFile     string
+	signing     ed25519.PrivateKey
+	ninKey      []byte
+	testPage    string
+	side        []string
+	demo        bool
 }
 
 // loadNetwork returns nil on a node that talks to no other hospital: a
@@ -73,6 +95,10 @@ func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
 	if name != c.Hospital {
 		return nil, fmt.Errorf("the signed list does not give this key to hospital %s: %s is %s's", c.Hospital, f.Key, name)
 	}
+	sealing, err := readSealingKey(f.Key)
+	if err != nil {
+		return nil, err
+	}
 	stored := filepath.Join(c.Data, storedDirectory)
 	list := func() (*directory.List, error) {
 		raw, err := os.ReadFile(stored)
@@ -90,7 +116,18 @@ func loadNetwork(c *config.Config, log *slog.Logger) (*gatewayNetwork, error) {
 		return nil, err
 	}
 	me, _ := l.Member(c.Hospital) // peer.New found it
-	g := &gatewayNetwork{peer: p, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port)}
+	g := &gatewayNetwork{peer: p, sealing: sealing, list: list, address: net.JoinHostPort(me.Address.String(), peer.Port), keyFile: f.Key, signing: key,
+		testPage: f.TestPage, side: f.TestPageSide, demo: f.Demo}
+	// The page has no sign-in: on 127.0.0.1 only, unless this is the demo,
+	// whose containers publish it on 127.0.0.1 themselves.
+	if f.TestPage != "" && !isLoopback(f.TestPage) && !f.Demo {
+		return nil, fmt.Errorf("network file %s: test_page: on 127.0.0.1 only, unless demo: true (it has no sign-in), not %q", c.Network, f.TestPage)
+	}
+	if f.NINKey != "" {
+		if g.ninKey, err = base64.StdEncoding.DecodeString(f.NINKey); err != nil || len(g.ninKey) < 32 {
+			return nil, fmt.Errorf("network file %s: nin_key: 32 bytes or more, in base64", c.Network)
+		}
+	}
 
 	if len(c.Siblings) > 0 {
 		host, _, err := net.SplitHostPort(f.DepartmentsListen)
@@ -130,6 +167,9 @@ func servePeer(ctx context.Context, address string, srv *http.Server, log *slog.
 
 // runPeer handles "hospital peer hello": ask another hospital who it is.
 func runPeer(ctx context.Context, args []string, out, stderr io.Writer) error {
+	if len(args) > 0 && (args[0] == "send" || args[0] == "messages") {
+		return runMessages(ctx, args, out, stderr)
+	}
 	if len(args) == 0 || args[0] != "hello" {
 		return errors.New(peerUsage)
 	}
