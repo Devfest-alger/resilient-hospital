@@ -1,0 +1,8 @@
+.glyph {
+  flex: none;
+}
+
+.faded {
+  composes: glyph;
+  opacity: 0.35;
+}

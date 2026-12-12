@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/audit"
@@ -31,13 +32,26 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/shared/{patient}", s.Staff.Require(staff.ReadClinical, http.HandlerFunc(s.get)))
 	mux.Handle("POST /api/shared/{patient}/entries", s.Staff.Require(staff.ShareFile, http.HandlerFunc(s.share)))
 	mux.Handle("POST /api/shared/{patient}/access", s.Staff.Require(staff.ShareFile, http.HandlerFunc(s.grant)))
+	mux.Handle("POST /api/shared/{patient}/settle", s.Staff.Require(staff.ShareFile, http.HandlerFunc(s.settle)))
+	mux.Handle("GET /api/network/queue", s.Staff.Require(staff.ReadClinical, http.HandlerFunc(s.queue)))
+}
+
+// status is 200 once agreed, 202 while the entry waits for the others.
+func status(r Result) int {
+	if r.Answer == Waiting {
+		return http.StatusAccepted
+	}
+	return http.StatusOK
 }
 
 // View is a patient's shared file.
 type View struct {
-	FileID  string   `json:"file_id"`
-	Access  []string `json:"access"`
-	Entries []Entry  `json:"entries"`
+	FileID        string    `json:"file_id"`
+	Access        []string  `json:"access"`
+	Allergies     []Allergy `json:"allergies"`
+	Disputed      bool      `json:"disputed"`
+	LastConfirmed int64     `json:"last_confirmed_at,omitempty"` // when the others were last heard
+	Entries       []Entry   `json:"entries"`
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +65,8 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.send(w, http.StatusOK, View{file, accessOf(all), all}, nil)
+	disputed := slices.ContainsFunc(all, func(e Entry) bool { return e.State == "disputed" })
+	s.send(w, http.StatusOK, View{file, accessOf(all), Allergies(all), disputed, s.Files.confirmed.Load(), all}, nil)
 }
 
 // ShareIn is what a person shares. A lab result or an imaging conclusion is
@@ -61,6 +76,8 @@ type ShareIn struct {
 	Text     string   `json:"text"`
 	Source   string   `json:"source"` // lab, imaging: the request
 	Replaces []string `json:"replaces"`
+	// Allergies, for a summary: shown from every version while disputed.
+	Allergies []string `json:"allergies"`
 }
 
 func (s *Server) share(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +98,7 @@ func (s *Server) share(w http.ResponseWriter, r *http.Request) {
 		var res Result
 		if res, err = s.Files.Share(ctx, file, p.ID, in.Type, text, details, in.Replaces); err == nil {
 			s.record(ctx, p, "file.share", in.Type+" "+res.EntryID+" in "+file+": "+res.Answer)
-			s.send(w, http.StatusOK, res, nil)
+			s.send(w, status(res), res, nil)
 			return
 		}
 	}
@@ -116,9 +133,71 @@ func (s *Server) what(ctx context.Context, patient string, in ShareIn) (string, 
 		if text == "" || in.Source != "" {
 			return "", nil, fmt.Errorf("%w: %s", ErrInvalid, "text: required; source: only for lab and imaging")
 		}
+		if in.Type == "summary" {
+			d, err := allergies(in.Allergies)
+			return text, d, err
+		}
+		if len(in.Allergies) > 0 {
+			return "", nil, fmt.Errorf("%w: allergies: only in a summary", ErrInvalid)
+		}
 		return text, nil, nil
 	}
 	return "", nil, fmt.Errorf("%w: type: one of %s", ErrInvalid, strings.Join(Shareable, ", "))
+}
+
+func allergies(list []string) (any, error) {
+	if len(list) > 50 {
+		return nil, fmt.Errorf("%w: allergies: at most 50", ErrInvalid)
+	}
+	var out []string
+	for _, a := range list {
+		if a = strings.TrimSpace(a); a == "" || len(a) > 100 {
+			return nil, fmt.Errorf("%w: allergies: each one 1 to 100 characters", ErrInvalid)
+		}
+		out = append(out, a)
+	}
+	if out == nil {
+		return nil, nil
+	}
+	return map[string]any{"allergies": out}, nil
+}
+
+// settle: the doctor writes the right summary; it replaces the current one
+// and every disputed one.
+func (s *Server) settle(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text      string   `json:"text"`
+		Allergies []string `json:"allergies"`
+	}
+	if !s.read(w, r, &in) {
+		return
+	}
+	ctx := r.Context()
+	p, _ := staff.Signed(ctx)
+	text, details, err := s.what(ctx, r.PathValue("patient"), ShareIn{Type: "summary", Text: in.Text, Allergies: in.Allergies})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	file, err := s.fileOf(ctx, r.PathValue("patient"), false)
+	if err == nil {
+		var res Result
+		if res, err = s.Files.Settle(ctx, file, p.ID, text, details); err == nil {
+			s.record(ctx, p, "file.settle", res.EntryID+" in "+file+": "+res.Answer)
+			s.send(w, status(res), res, nil)
+			return
+		}
+	}
+	s.fail(w, err)
+}
+
+func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Files.Queue(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.send(w, http.StatusOK, v, nil)
 }
 
 var errNotReleased = errors.New("only a released result can be shared")
@@ -137,7 +216,7 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) {
 		var res Result
 		if res, err = s.Files.Grant(ctx, file, p.ID, in.Hospital); err == nil {
 			s.record(ctx, p, "file.grant", in.Hospital+" "+res.EntryID+" in "+file+": "+res.Answer)
-			s.send(w, http.StatusOK, res, nil)
+			s.send(w, status(res), res, nil)
 			return
 		}
 	}
@@ -154,9 +233,15 @@ func (s *Server) fileOf(ctx context.Context, patient string, open bool) (string,
 	var file string
 	err = s.DB.QueryRowContext(ctx, `SELECT file_id FROM shared_files WHERE patient = ?`, patient).Scan(&file)
 	if err == nil {
-		return file, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+		// Linked when its opening still waited: if the others refused that
+		// opening, the file exists for nobody, and the link is dropped.
+		if _, rerr := s.Files.Read(ctx, file); !errors.Is(rerr, ErrNoFile) && !(errors.Is(rerr, ErrNoAccess) && s.Files.refusedOpening(ctx, file)) {
+			return file, nil
+		}
+		if _, err := s.DB.ExecContext(ctx, `DELETE FROM shared_files WHERE patient = ?`, patient); err != nil {
+			return "", err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
 	if d.NIN != "" {
@@ -168,7 +253,7 @@ func (s *Server) fileOf(ctx context.Context, patient string, open bool) (string,
 		p, _ := staff.Signed(ctx)
 		var res Result
 		file, res, err = s.Files.Open(ctx, p.ID, Patient{d.NameFR, d.NameAR, d.Sex, d.BirthDate, d.BirthYear}, d.NIN)
-		if err == nil && res.Answer != "accepted" {
+		if err == nil && res.Answer != "accepted" && res.Answer != Waiting {
 			err = errors.New("the file was not opened: " + res.Answer + " " + res.Reason)
 		}
 		if err == nil {
@@ -229,8 +314,6 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		s.send(w, http.StatusConflict, nil, &failure{"not_released", err.Error()})
 	case errors.Is(err, ErrInvalid):
 		s.send(w, http.StatusBadRequest, nil, &failure{"invalid", err.Error()})
-	case errors.Is(err, ErrNotAgreed):
-		s.send(w, http.StatusServiceUnavailable, nil, &failure{"not_agreed", ErrNotAgreed.Error()})
 	default:
 		s.Logger.Error("shared file", "err", err)
 		s.send(w, http.StatusInternalServerError, nil, &failure{"error", "Something went wrong."})
