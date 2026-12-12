@@ -1,0 +1,184 @@
+.map {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  direction: ltr; /* a picture of places: never mirrored */
+  font-family: var(--t-font-ui);
+}
+
+/* Hospital A: plain paper, a hairline; an ink rule when the scene is inside it. */
+.region,
+.regionFocus {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-border-default);
+  stroke-width: 1;
+  transition: stroke var(--duration-fast) ease-out;
+}
+
+.regionFocus {
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+}
+
+.regionLabel {
+  fill: var(--color-text-primary);
+}
+
+.regionNote,
+.internetLabel {
+  fill: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.internetLabel {
+  text-anchor: middle;
+}
+
+/* Links: ink for the hospital network, dashed for the internet, red when cut. */
+.lan,
+.internet {
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+  transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.internet {
+  stroke-dasharray: 10 6;
+}
+
+.cut {
+  stroke: var(--color-status-danger-solid);
+  stroke-dasharray: 3 6;
+}
+
+.cutMark circle {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-status-danger-solid);
+  stroke-width: 2;
+}
+
+.cutMark path {
+  stroke: var(--color-status-danger-solid);
+  stroke-width: 2.5;
+  stroke-linecap: square;
+}
+
+.dimmed {
+  opacity: 0.28;
+}
+
+/* Machines: a square is a department, a circle is a hospital. */
+.department rect,
+.hospital circle {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+}
+
+.hospital circle {
+  fill: var(--color-text-primary);
+}
+
+.code {
+  font-size: 15px;
+  font-weight: 700;
+  text-anchor: middle;
+  fill: var(--color-text-primary);
+}
+
+.hospital .code {
+  font-size: 20px;
+  fill: var(--color-text-inverse);
+}
+
+.name {
+  font-size: 13px;
+  font-weight: 600;
+  text-anchor: middle;
+  fill: var(--color-text-secondary);
+}
+
+.nameSide {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--color-text-secondary);
+}
+
+.department,
+.hospital {
+  transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.down rect,
+.down circle {
+  fill: var(--red-100);
+  stroke: var(--color-status-danger-solid);
+  stroke-dasharray: 4 4;
+}
+
+.down .code {
+  fill: var(--color-status-danger-fg);
+}
+
+/* Messages: blue on the way (sent, waiting), green when it is the answer,
+   ink for an entry between hospitals. */
+.request,
+.requestFill {
+  fill: var(--blue-700);
+  stroke: var(--blue-700);
+}
+
+.answer,
+.answerFill {
+  fill: var(--green-700);
+  stroke: var(--green-700);
+}
+
+.entry,
+.entryFill {
+  fill: var(--color-text-primary);
+  stroke: var(--color-text-primary);
+}
+
+line.request,
+line.answer,
+line.entry {
+  stroke-width: 3;
+}
+
+/* The courier: a USB key on a dotted way. */
+.courierPath {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 5;
+}
+
+.courier rect {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+}
+
+.courier .courierPlug {
+  fill: var(--color-text-primary);
+}
+
+/* A state label: a shape and a word on paper. */
+.tag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--color-text-primary);
+}
+
+.tag span {
+  padding: 2px 6px;
+  background: var(--color-bg-page);
+}

@@ -1,0 +1,190 @@
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  direction: ltr; /* a picture of places: never mirrored */
+  font-family: var(--t-font-ui);
+  background:
+    radial-gradient(circle, var(--color-border-default) 1px, transparent 1.5px) 0 0 / 24px 24px,
+    var(--color-bg-page);
+  touch-action: none;
+  user-select: none;
+}
+
+.placing {
+  cursor: crosshair;
+}
+
+/* A hospital: a hairline around its machines, its name in capitals. */
+.region {
+  fill: var(--color-bg-surface);
+  fill-opacity: 0.7;
+  stroke: var(--color-border-default);
+  stroke-width: 1;
+}
+
+.regionLabel {
+  fill: var(--color-text-muted);
+  paint-order: stroke;
+  stroke: var(--color-bg-surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* Links */
+.lan,
+.internet {
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+}
+
+.internet {
+  stroke-dasharray: 10 6;
+}
+
+.cut {
+  stroke: var(--color-status-danger-solid);
+  stroke-dasharray: 3 6;
+}
+
+.selectedLink {
+  stroke: var(--color-focus);
+  stroke-width: 4;
+}
+
+.hit {
+  stroke: transparent;
+  stroke-width: 16;
+  cursor: pointer;
+}
+
+.cutMark circle {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-status-danger-solid);
+  stroke-width: 2;
+}
+
+.cutMark path {
+  stroke: var(--color-status-danger-solid);
+  stroke-width: 2.5;
+}
+
+/* Packets: blue on the way, green for an answer, ink for an entry. */
+.request {
+  fill: var(--blue-700);
+}
+
+.answer {
+  fill: var(--green-700);
+}
+
+.entry {
+  fill: var(--color-text-primary);
+}
+
+/* Machines */
+.node {
+  cursor: grab;
+}
+
+.placing .node {
+  cursor: pointer;
+}
+
+.shape {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+}
+
+circle.shape {
+  fill: var(--color-text-primary);
+}
+
+.switch {
+  fill: var(--color-bg-page);
+  stroke: var(--color-text-primary);
+  stroke-width: 1.5;
+}
+
+.code,
+.letter,
+.switchText,
+.under {
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.code {
+  font-size: 15px;
+  font-weight: 700;
+  fill: var(--color-text-primary);
+}
+
+.letter {
+  font-size: 20px;
+  font-weight: 700;
+  fill: var(--color-text-inverse);
+}
+
+.switchText {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--color-text-secondary);
+}
+
+.under {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--color-text-secondary);
+}
+
+.down .shape,
+.down .switch {
+  fill: var(--red-100);
+  stroke: var(--color-status-danger-solid);
+  stroke-dasharray: 4 4;
+}
+
+.down .code,
+.down .letter,
+.down .under {
+  fill: var(--color-status-danger-fg);
+}
+
+.ring {
+  fill: none;
+  stroke: var(--color-focus);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+
+/* The queue: one small block per waiting item, blue like "sent, waiting";
+   red once an urgent one should be called. */
+.queue rect {
+  stroke: var(--color-bg-surface);
+  stroke-width: 1;
+}
+
+.queue_request {
+  fill: var(--blue-700);
+}
+
+.queue_answer {
+  fill: var(--green-700);
+}
+
+.queue_entry {
+  fill: var(--color-text-primary);
+}
+
+.queueAlarm {
+  fill: var(--color-status-danger-solid);
+}
+
+.queueCount {
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--color-text-primary);
+}
