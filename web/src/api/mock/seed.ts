@@ -109,6 +109,16 @@ export function seed(now = Date.now()): Tables {
     nin: '', hospital_number: 'HA-2026-0412', confirmed: 1,
     registered_at: at(600), registered_by: 'staff-002', registered_in: 'admission',
   })
+  const registered = (name_fr: string, name_ar: string, birth_date: string, nin: string, minutes: number) =>
+    patient({
+      name_fr, name_ar, sex: 'F', birth_date, birth_year: Number(birth_date.slice(0, 4)), nin, hospital_number: '',
+      confirmed: 1, registered_at: at(minutes), registered_by: 'staff-002', registered_in: 'admission',
+    })
+  const yasmine = registered('Yasmine Mansouri', 'ياسمين منصوري', '1992-05-14', '000000199205140031', 700)
+  const lina = registered('Lina Saïdi', 'لينا سعيدي', '1995-02-20', '000000199502200058', 650)
+  const kheira = registered('Kheira Hadj', 'خيرة حاج', '1985-09-03', '000000198509030019', 420)
+  const rym = registered('Rym Ziani', 'ريم زياني', '2002-01-11', '000000200201110026', 380)
+  const nadia = registered('Nadia Bouzid', 'نادية بوزيد', '2001-06-30', '', 120)
 
   // --- requests, each with the events it was worked out from ---
   let seq = 100
@@ -139,50 +149,89 @@ export function seed(now = Date.now()): Tables {
     return r
   }
 
-  // Urgent, to the pharmacy, which has not confirmed it: "call them".
-  const urgent = request(amina, 'medicine', 'maternity', 'pharmacy', 58,
-    { priority: 'urgent', reason: 'Hémorragie du post-partum' }, { medicine: 'oxytocin-5iu', quantity: 4 })
-  request(amina, 'lab', 'maternity', 'laboratory', 57, { reason: 'NFS, groupe sanguin' })
-  const coag = request(amina, 'lab', 'maternity', 'laboratory', 56,
-    { reason: 'Bilan de coagulation', state: 'in_progress', step: 'received', worker_by: 'staff-031', worker_at: at(30) },
-    { specimen: { number: 'LAB-0417', collected_at: at(40), collector: 'staff-017' } })
-  event(coag, 'request.step', 'maternity', 40, 'staff-017', { step: 'collected' })
-  event(coag, 'request.step', 'laboratory', 30, 'staff-031', { step: 'received' })
-  const echo = request(amina, 'imaging', 'maternity', 'radiology', 55,
-    { reason: 'Échographie obstétricale', state: 'accepted', worker_by: 'staff-041', worker_at: at(20) })
-  event(echo, 'request.accepted', 'radiology', 20, 'staff-041', {})
+  // Older work, kept for the stock, the rooms and the duplicate.
   // Done, but the pharmacy had 3 of the 4 asked.
-  const para = request(amina, 'medicine', 'maternity', 'pharmacy', 54,
-    { reason: 'Paracétamol 1 g', state: 'done', step: 'dispensed', worker_by: 'staff-021', worker_at: at(15) },
+  const para = request(amina, 'medicine', 'maternity', 'pharmacy', 300,
+    { reason: 'Douleurs après la naissance', state: 'done', step: 'dispensed', worker_by: 'staff-021', worker_at: at(280) },
     { medicine: 'paracetamol-1g', quantity: 4, dispensed: 3 })
-  event(para, 'request.accepted', 'pharmacy', 25, 'staff-021', {})
-  event(para, 'request.step', 'pharmacy', 15, 'staff-021', { step: 'dispensed', dispensed: 3 })
-  const xray = request(amina, 'imaging', 'maternity', 'radiology', 53,
-    { reason: 'Radio thorax', state: 'declined', decline_reason: 'Appareil en panne', worker_by: 'staff-041', worker_at: at(35) })
-  event(xray, 'request.declined', 'radiology', 35, 'staff-041', { reason: 'Appareil en panne' })
-  const sugar = request(amina, 'lab', 'maternity', 'laboratory', 52, { reason: 'Glycémie', state: 'cancelled' })
-  event(sugar, 'request.cancel_asked', 'maternity', 50, 'staff-011', {})
-  event(sugar, 'request.cancelled', 'laboratory', 49, 'system', {})
-  // Scheduled in bloc-1, with a cancellation asked after it started.
-  const caesarean = request(amina, 'surgery', 'maternity', 'surgery', 51,
-    { priority: 'urgent', reason: 'Césarienne', state: 'in_progress', step: 'scheduled', cancel_asked: 1, worker_by: 'staff-051', worker_at: at(10) },
-    { slot: { room: 'bloc-1', start: at(-30), end: at(-120) } })
-  event(caesarean, 'request.step', 'surgery', 10, 'staff-051', { step: 'scheduled' })
-  event(caesarean, 'request.cancel_asked', 'maternity', 5, 'staff-011', {})
+  event(para, 'request.accepted', 'pharmacy', 290, 'staff-021', {})
+  event(para, 'request.step', 'pharmacy', 280, 'staff-021', { step: 'dispensed', dispensed: 3 })
   // Finished in bloc-2, which nobody has cleaned since.
-  const done = request(imane, 'surgery', 'maternity', 'surgery', 400,
+  const cerclage = request(imane, 'surgery', 'maternity', 'surgery', 400,
     { reason: 'Cerclage', state: 'done', step: 'finished', worker_by: 'staff-051', worker_at: at(90) },
     { slot: { room: 'bloc-2', start: at(200), end: at(80) } })
   for (const [step, minutes] of [['scheduled', 300], ['ready', 210], ['started', 200], ['finished', 90]] as const) {
-    event(done, 'request.step', 'surgery', minutes, 'staff-051', { step })
+    event(cerclage, 'request.step', 'surgery', minutes, 'staff-051', { step })
   }
+  // Scheduled in bloc-1 later today, with a cancellation asked after it started.
+  const caesarean = request(amina, 'surgery', 'maternity', 'surgery', 250,
+    { priority: 'urgent', reason: 'Césarienne programmée', state: 'in_progress', step: 'scheduled', cancel_asked: 1, worker_by: 'staff-051', worker_at: at(240) },
+    { slot: { room: 'bloc-1', start: at(-30), end: at(-120) } })
+  event(caesarean, 'request.step', 'surgery', 240, 'staff-051', { step: 'scheduled' })
+  event(caesarean, 'request.cancel_asked', 'maternity', 60, 'staff-011', {})
 
-  // What each department has read of the maternity's feed. The pharmacy has
-  // stopped before the urgent request: it is not received.
+  // Declined by surgery.
+  const transfer = request(lina, 'surgery', 'maternity', 'surgery', 38,
+    { reason: 'Passage en chirurgie', state: 'declined', decline_reason: "bloc occupé jusqu'à 15:00", worker_by: 'staff-051', worker_at: at(30) })
+  event(transfer, 'request.declined', 'surgery', 30, 'staff-051', { reason: "bloc occupé jusqu'à 15:00" })
+  // Released by the laboratory: verified by a second person.
+  const values = (list: [string, string, string][]) => list.map(([test, value, unit]) => ({ test, value, unit }))
+  const preeclampsia = request(yasmine, 'lab', 'maternity', 'laboratory', 29,
+    { reason: 'Bilan de pré-éclampsie', state: 'done', step: 'released', worker_by: 'staff-032', worker_at: at(11) },
+    {
+      specimen: { number: 'L-1211-021', collected_at: at(27), collector: 'staff-017' },
+      result: {
+        values: values([['Protéinurie', '0,8', 'g/24 h'], ['Plaquettes', '142', 'G/L'], ['ASAT', '38', 'UI/L']]),
+        entered_by: 'staff-031', entered_at: at(15), verified_by: 'staff-032', verified_at: at(11), verified_by_one_person: false,
+      },
+    })
+  for (const [step, minutes, by] of [['collected', 27, 'staff-017'], ['received', 24, 'staff-031'], ['entered', 15, 'staff-031'], ['released', 11, 'staff-032']] as const) {
+    event(preeclampsia, 'request.step', step === 'collected' ? 'maternity' : 'laboratory', minutes, by, { step })
+  }
+  // Rym: iron prepared at the pharmacy, and a fasting glucose accepted.
+  const iron = request(rym, 'medicine', 'maternity', 'pharmacy', 14,
+    { reason: 'Anémie du troisième trimestre', state: 'in_progress', step: 'prepared', worker_by: 'staff-021', worker_at: at(9) },
+    { medicine: 'iron-sucrose-100mg', quantity: 2 })
+  event(iron, 'request.accepted', 'pharmacy', 12, 'staff-021', {})
+  event(iron, 'request.step', 'pharmacy', 9, 'staff-021', { step: 'prepared' })
+  const glucose = request(rym, 'lab', 'maternity', 'laboratory', 19,
+    { reason: 'Glycémie à jeun', state: 'accepted', worker_by: 'staff-031', worker_at: at(13) })
+  event(glucose, 'request.accepted', 'laboratory', 13, 'staff-031', {})
+  // Kheira, from surgery: an antibiotic and a blood group, not yet accepted.
+  request(kheira, 'medicine', 'surgery', 'pharmacy', 29, { reason: 'Antibioprophylaxie avant césarienne' }, { medicine: 'cefazolin-2g', quantity: 1 })
+  request(kheira, 'lab', 'surgery', 'laboratory', 7, { reason: 'Groupe, RAI' })
+  request(nadia, 'lab', 'maternity', 'laboratory', 4, { reason: 'Protéinurie' })
+  // Amina: an ultrasound accepted, a blood count entered and waiting to be
+  // released, and, two minutes ago, an urgent medicine the pharmacy has not
+  // received: "call them".
+  const echo = request(amina, 'imaging', 'maternity', 'radiology', 6,
+    { priority: 'urgent', reason: 'Échographie pelvienne', state: 'accepted', worker_by: 'staff-041', worker_at: at(5) })
+  event(echo, 'request.accepted', 'radiology', 5, 'staff-041', {})
+  const blood = request(amina, 'lab', 'maternity', 'laboratory', 4,
+    { priority: 'urgent', reason: 'NFS, fibrinogène', state: 'in_progress', step: 'entered', worker_by: 'staff-031', worker_at: at(1) },
+    { specimen: { number: 'L-1211-034', collected_at: at(3), collector: 'staff-017' } })
+  event(blood, 'request.step', 'maternity', 3, 'staff-017', { step: 'collected' })
+  event(blood, 'request.step', 'laboratory', 2, 'staff-031', { step: 'received' })
+  event(blood, 'request.step', 'laboratory', 1, 'staff-031', { step: 'entered' })
+  t.lab_drafts.push({
+    id: ulid(at(1)), request: blood.id, at: at(1), by: 'staff-031',
+    data: JSON.stringify({
+      values: values([['Hémoglobine', '6,8', 'g/dL'], ['Plaquettes', '96', 'G/L'], ['Fibrinogène', '1,4', 'g/L']]),
+      entered_by: 'staff-031', entered_at: at(1),
+    }),
+  })
+  const urgent = request(amina, 'medicine', 'maternity', 'pharmacy', 2,
+    { priority: 'urgent', reason: 'Hémorragie du post-partum' }, { medicine: 'tranexamic-acid-1g', quantity: 2 })
+
+  // What each department has read of the maternity's and surgery's feeds. The
+  // pharmacy stopped before the urgent request: it is not received.
   for (const reader of ['laboratory', 'radiology', 'surgery', 'gateway']) {
     t.acks.push({ reader, source: source('maternity'), after: seq, at: at(1) })
   }
-  t.acks.push({ reader: 'pharmacy', source: source('maternity'), after: urgent.created_seq - 1, at: at(60) })
+  t.acks.push({ reader: 'pharmacy', source: source('maternity'), after: urgent.created_seq - 1, at: at(4) })
+  for (const reader of ['laboratory', 'pharmacy', 'gateway']) {
+    t.acks.push({ reader, source: source('surgery'), after: seq, at: at(1) })
+  }
 
   // How far the maternity has read each sibling's feed, and when it last
   // heard from it. The pharmacy stopped answering 4 minutes ago.
@@ -216,6 +265,10 @@ export function seed(now = Date.now()): Tables {
       urgency: 'urgent', allergies: { status: 'known', items: ['Pénicilline'] },
     }),
   })
+  t.care_entries.push({
+    id: ulid(at(415)), patient: kheira, type: 'care.vitals', department: 'surgery', at: at(415), by: 'staff-052',
+    data: JSON.stringify({ department: 'surgery', reason: 'Césarienne programmée', urgency: 'normal', allergies: { status: 'none' } }),
+  })
   const oxytocin = { medicine: 'oxytocin-5iu', batch: 'OX-2703', expiry: '2027-03-31' }
   t.care_entries.push({
     id: ulid(at(45)), patient: amina, type: 'care.medicine_given', department: 'maternity', at: at(45), by: 'staff-017',
@@ -234,10 +287,13 @@ export function seed(now = Date.now()): Tables {
   delivery('oxytocin-5iu', 'OX-2703', '2027-03-31', 50)
   delivery('paracetamol-1g', 'PA-2801', '2028-01-31', 320)
   delivery('misoprostol-200', 'MI-2709', '2027-09-30', 24)
+  delivery('tranexamic-acid-1g', 'TX2611', '2027-03-31', 14)
+  delivery('cefazolin-2g', 'CZ-2702', '2027-02-28', 30)
+  delivery('iron-sucrose-100mg', 'FE-2709', '2027-09-30', 20)
   move({ kind: 'move', from_loc: 'pharmacy', to_loc: 'maternity', ...oxytocin, quantity: 10, by: 'staff-021' }, 1000)
   move({ kind: 'move', from_loc: 'pharmacy', to_loc: 'maternity', medicine: 'paracetamol-1g', batch: 'PA-2801', expiry: '2028-01-31', quantity: 20, by: 'staff-021' }, 1000)
   move({ kind: 'move', from_loc: 'maternity', to_loc: '', ...oxytocin, quantity: 6, patient: amina, by: 'staff-017' }, 45)
-  move({ kind: 'move', from_loc: 'pharmacy', to_loc: '', medicine: 'paracetamol-1g', batch: 'PA-2801', expiry: '2028-01-31', quantity: 3, patient: amina, request: para.id, by: 'staff-021' }, 15)
+  move({ kind: 'move', from_loc: 'pharmacy', to_loc: '', medicine: 'paracetamol-1g', batch: 'PA-2801', expiry: '2028-01-31', quantity: 3, patient: amina, request: para.id, by: 'staff-021' }, 280)
 
   // --- operating rooms ---
   t.rooms.push({ department: 'surgery', label: 'bloc-1', at: at(5000), by: 'staff-051' })

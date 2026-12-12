@@ -1,0 +1,70 @@
+.strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 18px var(--space-8);
+  background: var(--color-bg-surface);
+  border-bottom: 2px solid var(--color-text-primary);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+}
+
+.fields {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-start;
+  min-width: 0;
+  margin: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-inline: 20px;
+  border-inline-end: 1px solid var(--color-border-default);
+  white-space: nowrap;
+}
+
+.field:first-child {
+  padding-inline-start: 0;
+}
+
+.wide {
+  composes: field;
+  flex: 1 0 0;
+  min-width: 0;
+  border-inline-end: 0;
+  white-space: normal;
+}
+
+.label {
+  color: var(--color-text-muted);
+}
+
+.field dd,
+.wide dd {
+  margin: 0;
+}
+
+.name {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+}
+
+.value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.data {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 20px;
+}
