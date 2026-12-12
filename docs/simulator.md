@@ -54,6 +54,7 @@ visible to this local operator.
 | Method | Route | JSON body or result |
 |---|---|---|
 | GET | `/api/setup` | Hospitals, nodes, departments, container states and volumes |
+| GET | `/api/demo` | `{"demo": true}`, the configuration's demo flag, for the scenario runner (#122) |
 | GET | `/api/actions` | Latest 10000 logged actions |
 | GET | `/api/events` | SSE, no JSON wrapper |
 | GET | `/api/check/duplicates` | Agreement hashes, duplicates and equality among responding gateways; a missing gateway makes equality false |

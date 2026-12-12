@@ -1,0 +1,55 @@
+# Every link between A and B is cut; both still reach C.
+name: partition-a-b
+about: The link between hospitals A and B is cut. Each sees the other unreachable, both still reach C. The link returns, nothing is doubled.
+timeout: 5m
+steps:
+  - name: cut the link between A and B
+    do: cut-link
+    hospital: A
+    peer: B
+  - name: A sees B unreachable
+    check: state
+    type: reachability
+    hospital: A
+    peer: B
+    state: unreachable
+  - name: B sees A unreachable
+    check: state
+    type: reachability
+    hospital: B
+    peer: A
+    state: unreachable
+  - name: A still reaches C
+    check: state
+    type: reachability
+    hospital: A
+    peer: C
+    state: reachable
+  - name: B still reaches C
+    check: state
+    type: reachability
+    hospital: B
+    peer: C
+    state: reachable
+  - name: restore the link between A and B
+    do: restore-link
+    hospital: A
+    peer: B
+expect:
+  - name: A reaches B again
+    check: state
+    type: reachability
+    hospital: A
+    peer: B
+    state: reachable
+    within: 60s
+  - name: B reaches A again
+    check: state
+    type: reachability
+    hospital: B
+    peer: A
+    state: reachable
+    within: 60s
+  - name: no duplicate, every gateway holds the same agreed list
+    check: agreed
+    within: 60s

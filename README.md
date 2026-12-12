@@ -143,6 +143,8 @@ Partner laboratories: a hospital grants a listed partner one laboratory request.
 
 `go run ./cmd/simulator -config demo/simulator/simulator.yaml` starts a demo-only controller on 127.0.0.1:18900 that stops, cuts, delays or deletes demo hospitals through Podman and streams what happens (see [docs/simulator.md](docs/simulator.md)). It refuses to start without `demo: true`.
 
+`make scenario name=hospital-outage` (or `go run ./cmd/scenario -all`) replays a demo failure through the running simulator and prints PASS, or FAIL naming the step that broke (see [docs/scenarios.md](docs/scenarios.md)).
+
 A courier bundle is a set of sealed entries signed by the sending hospital, which
 a device can carry without reading or changing it. On arrival it is checked and
 held for a person: see [docs/courier.md](docs/courier.md).

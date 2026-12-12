@@ -23,6 +23,9 @@ type API struct {
 	Ctl *Controller
 	// Port is the port it listens on, to check Host and Origin.
 	Port int
+	// Demo is the configuration's demo: true. GET /api/demo reports it, so a
+	// scenario runner (#122) can refuse anything else. False by default.
+	Demo bool
 }
 
 // Handler returns every route behind the checks that keep other sites and
@@ -30,6 +33,7 @@ type API struct {
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/setup", a.setup)
+	mux.HandleFunc("GET /api/demo", func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]bool{"demo": a.Demo}) })
 	mux.HandleFunc("GET /api/actions", func(w http.ResponseWriter, r *http.Request) { answer(w, a.Ctl.Log.Entries()) })
 	mux.HandleFunc("GET /api/events", a.events)
 	mux.HandleFunc("GET /api/check/duplicates", func(w http.ResponseWriter, r *http.Request) {
@@ -314,7 +318,7 @@ func Run(ctx context.Context, path string, podman Runner, listening func(net.Add
 	defer log.Close()
 	ctl := &Controller{Topo: topo, Podman: podman, Log: log, Hub: NewHub(maxStreams)}
 	srv := &http.Server{
-		Handler:           (&API{Ctl: ctl, Port: addr.Port}).Handler(),
+		Handler:           (&API{Ctl: ctl, Port: addr.Port, Demo: *cfg.Demo}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       time.Minute,
