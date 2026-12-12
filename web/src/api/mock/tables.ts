@@ -252,6 +252,90 @@ export interface RoomCleaningRow {
   by: string
 }
 
+// --- between hospitals (#108, #119, #134) and the courier (#111): no screen
+// reads them yet, so the mock keeps them empty. BLOB columns would be base64
+// here.
+
+export interface OutboxRow {
+  seq: number
+  id: string
+  to_hospital: string
+  kind: string
+  body: string
+  created_at: string
+  state: 'waiting' | 'delivered' | 'failed'
+  attempts: number
+  next_try: number // Unix milliseconds
+  last_error: string
+  done_at: string
+}
+
+export interface InboxRow {
+  from_hospital: string // from its key, never from the message
+  id: string
+  kind: string
+  body: string
+  sent_at: string
+  received_at: string
+}
+
+export interface SharedFileRow {
+  patient: string
+  file_id: string
+}
+
+// Nullable columns: set once the entry is sent and answered.
+export interface SharedQueueRow {
+  seq: number
+  entry_id: string
+  file_id: string
+  sealed: string
+  queued_at: number
+  tries: number
+  last_error: string
+  sent_at: number | null
+  position: number | null
+  answer: string | null
+  reason: string | null
+}
+
+// A bundle carried by hand to another hospital (#111).
+export interface CourierBundleRow {
+  bundle_id: string
+  destination: string
+  created_at: number // Unix seconds
+  expires_at: number // Unix seconds
+  state: 'waiting' | 'in_transit' | 'delivered'
+  bundle: string | null // removed once delivered
+  sha256: string
+  delivered_at: number
+}
+
+export interface CourierMessageRow {
+  bundle_id: string
+  message_id: string
+}
+
+export interface CourierCopyRow {
+  bundle_id: string
+  path: string
+}
+
+export interface CourierPartRow {
+  sender: string
+  message_id: string
+  part: number // 0 or 1
+  content: string
+}
+
+export interface CourierSeenRow {
+  sender: string
+  bundle_id: string
+  expires: number // Unix seconds
+  sha256: string | null
+  receipt: string | null
+}
+
 // Every table of a node's node.db.
 export interface Tables {
   meta: MetaRow[]
@@ -276,4 +360,13 @@ export interface Tables {
   image_parts: ImagePartRow[]
   rooms: RoomRow[]
   room_cleanings: RoomCleaningRow[]
+  outbox: OutboxRow[]
+  inbox: InboxRow[]
+  shared_files: SharedFileRow[]
+  shared_queue: SharedQueueRow[]
+  courier_bundles: CourierBundleRow[]
+  courier_messages: CourierMessageRow[]
+  courier_copies: CourierCopyRow[]
+  courier_parts: CourierPartRow[]
+  courier_seen: CourierSeenRow[]
 }
