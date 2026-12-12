@@ -21,6 +21,7 @@ export function tabsFor(person: Person | null): Tab[] {
         { to: '/', label: 'nav.worklist' },
         { to: '/patients', label: 'nav.patients' },
         { to: '/beds', label: 'nav.beds' },
+        { to: '/transfers', label: 'nav.transfers' },
       ]
     case 'admission':
       return [
@@ -39,7 +40,12 @@ export function tabsFor(person: Person | null): Tab[] {
             { to: '/staff', label: 'nav.staff' },
             { to: '/', label: 'nav.network' },
           ]
-        : []
+        : roles.has('guard_director')
+          ? [
+              { to: '/', label: 'nav.network' },
+              { to: '/transfers', label: 'nav.transfers' },
+            ]
+          : []
     default:
       return []
   }

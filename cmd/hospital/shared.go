@@ -13,6 +13,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/network/partner"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/shared"
 	"github.com/Devfest-alger/resilient-hospital/internal/node"
+	"github.com/Devfest-alger/resilient-hospital/internal/transfer"
 )
 
 // sharedRoutes gives the gateway the shared file's routes (#41).
@@ -37,7 +38,18 @@ func sharedRoutes(c *config.Config, n *node.Node, g *gatewayNetwork, a *agree.Ag
 		return nil, nil, nil, err
 	}
 	relay := &partner.Server{Partners: partners, Staff: n.Staff, Files: files, Logger: log}
-	return func(mux *http.ServeMux) { s.Routes(mux); relay.Routes(mux) }, func(ctx context.Context) { files.Run(ctx, 5*time.Second) }, func() {
+	// Transfers (#45): their messages go through the queue, opened later,
+	// which takes the handlers from g.
+	g.transfers = &transfer.Service{DB: n.DB, Self: c.Hospital, Files: files, FileOf: s.FileOf, Hospital: n.Hospital, Audit: n.Audit,
+		Hospitals: func() ([]string, error) {
+			l, err := g.list()
+			if err != nil {
+				return nil, err
+			}
+			return l.Hospitals(), nil
+		}}
+	moves := &transfer.Server{Transfers: g.transfers, Staff: n.Staff, Logger: log}
+	return func(mux *http.ServeMux) { s.Routes(mux); relay.Routes(mux); moves.Routes(mux) }, func(ctx context.Context) { files.Run(ctx, 5*time.Second) }, func() {
 		if err := partners.Close(); err != nil {
 			log.Warn("closing the partner waiting area", "error", err)
 		}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/Devfest-alger/resilient-hospital/internal/transfer"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -63,6 +64,8 @@ type gatewayNetwork struct {
 	testPage    string
 	side        []string
 	demo        bool
+	// transfers handles transfer messages (#45), once the shared file is open.
+	transfers *transfer.Service
 }
 
 // loadNetwork returns nil on a node that talks to no other hospital: a

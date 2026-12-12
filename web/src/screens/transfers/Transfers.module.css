@@ -1,0 +1,143 @@
+/* #45: the register of transfers, received on the starting side, sent on
+   the ending side; the request form above both when a patient is chosen. */
+.screen {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+}
+
+.ask {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-6);
+  padding: 24px var(--gutter);
+  border-block-end: 1px solid var(--color-border-default);
+}
+
+.ask > h2,
+.ask > fieldset,
+.ask > button,
+.ask > p {
+  grid-column: 1 / -1;
+}
+
+.ask > button {
+  justify-self: start;
+}
+
+.urgency {
+  display: flex;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 24px var(--gutter);
+  min-width: 0;
+}
+
+.column + .column {
+  border-inline-start: 1px solid var(--color-border-default);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--color-border-default);
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.state {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.state_refused,
+.state_to_check {
+  color: var(--color-status-danger-fg);
+}
+
+.lines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: 14px;
+}
+
+.lines dt {
+  color: var(--color-text-secondary);
+}
+
+.lines dd {
+  margin: 0;
+}
+
+.steps {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-bg-surface);
+}
+
+.buttons {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.select {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.select select {
+  height: 40px;
+}
+
+.recheck {
+  font-weight: 600;
+  color: var(--color-status-danger-fg);
+}
+
+.link {
+  align-self: start;
+}
+
+.sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+.error {
+  color: var(--color-status-danger-fg);
+}

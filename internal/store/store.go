@@ -506,4 +506,21 @@ CREATE TABLE courier_seen (
 ) STRICT;
 CREATE INDEX courier_seen_sha256 ON courier_seen (sha256);
 `,
+	// 14: transfers between hospitals (#45). One row per transfer on each
+	// side, with the same ID, unique per other hospital: a hospital cannot
+	// touch another's transfer. Additive: a new table only.
+	`
+CREATE TABLE transfers (
+	direction  TEXT NOT NULL CHECK (direction IN ('out', 'in')),
+	peer       TEXT NOT NULL, -- the other hospital
+	id         TEXT NOT NULL,
+	patient    TEXT,          -- this hospital's patient: the sender's, or the receiver's once admitted
+	file_id    TEXT,          -- the shared file, once the receiver may read it
+	state      TEXT NOT NULL,
+	request    TEXT NOT NULL, -- JSON: reason, condition, needs, urgency, who asked
+	steps      TEXT NOT NULL, -- JSON: every step, with who and when
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (direction, peer, id)
+) STRICT;
+`,
 }

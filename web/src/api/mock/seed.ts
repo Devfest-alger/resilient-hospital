@@ -71,6 +71,7 @@ export function seed(now = Date.now()): Tables {
     courier_copies: [],
     courier_parts: [],
     courier_seen: [],
+    transfers: [],
   }
 
   // --- staff: sign in with any of these numbers to see each role ---

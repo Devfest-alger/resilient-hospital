@@ -173,6 +173,9 @@ export function PatientPage() {
             {t('patient.newRequest')}
           </Button>
           <p className={styles.sub}>{t('patient.newRequestLater')}</p>
+          <Link className={styles.back} to={`/transfers?patient=${encodeURIComponent(id)}`}>
+            {t('patient.transfer')}
+          </Link>
           <Link className={styles.back} to={`/patients/${id}/shared`}>
             {t('patient.sharedFile')}
           </Link>

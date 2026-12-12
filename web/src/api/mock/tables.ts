@@ -336,6 +336,19 @@ export interface CourierSeenRow {
   receipt: string | null
 }
 
+// Migration 14: a transfer between hospitals (#45), on each side.
+export interface TransferRow {
+  direction: 'out' | 'in'
+  peer: string
+  id: string
+  patient: string | null
+  file_id: string | null
+  state: string
+  request: string // JSON
+  steps: string // JSON
+  updated_at: string
+}
+
 // Every table of a node's node.db.
 export interface Tables {
   meta: MetaRow[]
@@ -369,4 +382,5 @@ export interface Tables {
   courier_copies: CourierCopyRow[]
   courier_parts: CourierPartRow[]
   courier_seen: CourierSeenRow[]
+  transfers: TransferRow[]
 }
