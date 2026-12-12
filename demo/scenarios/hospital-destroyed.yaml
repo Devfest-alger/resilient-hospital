@@ -1,0 +1,32 @@
+# Hospital A is destroyed; B and C keep the agreed file. Irreversible: run last, reset after.
+name: hospital-destroyed
+about: Hospital A's containers and data volumes are deleted. B and C still reach each other and hold the same agreed list, with no duplicate. Restoring C from an encrypted backup is not a simulator action.
+destroys: true
+timeout: 5m
+steps:
+  - name: delete hospital A and its data
+    do: delete-hospital
+    hospital: A
+  - name: A's gateway is gone
+    check: state
+    type: node
+    hospital: A
+    node: gateway
+    state: missing
+  - name: B sees A unreachable
+    check: state
+    type: reachability
+    hospital: B
+    peer: A
+    state: unreachable
+  - name: B still reaches C
+    check: state
+    type: reachability
+    hospital: B
+    peer: C
+    state: reachable
+expect:
+  - name: B and C hold the same agreed list, no duplicate
+    check: agreed
+    hospitals: [B, C]
+    within: 60s

@@ -1,0 +1,30 @@
+# A gateway is killed while a synthetic agreed write runs.
+name: power-cut-while-writing
+about: The simulator launches a synthetic agreed write on A's gateway, then kills it. A starts again. No entry is doubled and every list is the same. The kill races the write, it is not proven to land mid-write.
+timeout: 5m
+steps:
+  - name: cut A's gateway power during a write
+    do: power-cut
+    hospital: A
+    node: gateway
+  - name: start A's gateway
+    do: start-node
+    hospital: A
+    node: gateway
+  - name: A's gateway runs
+    check: state
+    type: node
+    hospital: A
+    node: gateway
+    state: running
+expect:
+  - name: B reaches A again
+    check: state
+    type: reachability
+    hospital: B
+    peer: A
+    state: reachable
+    within: 60s
+  - name: no duplicate, every gateway holds the same agreed list
+    check: agreed
+    within: 90s
