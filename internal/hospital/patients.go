@@ -508,6 +508,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	s.surgeryRoutes(mux)
 	mux.Handle("GET /api/patients", s.staff.Require(staff.ReadIdentity, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		found, err := s.Search(r.Context(), r.URL.Query().Get("q"))
+		if err == nil {
+			err = s.viewed(r, "", fmt.Sprintf("search, %d found", len(found)))
+		}
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -516,6 +519,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	})))
 	mux.Handle("GET /api/patients/{id}", s.staff.Require(staff.ReadIdentity, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d, err := s.Get(r.Context(), r.PathValue("id"))
+		if err == nil {
+			err = s.viewed(r, r.PathValue("id"), "identity")
+		}
 		if err != nil {
 			s.fail(w, err)
 			return

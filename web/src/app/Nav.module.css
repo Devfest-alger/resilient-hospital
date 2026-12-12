@@ -1,0 +1,32 @@
+/* Figma S10a/S10b: a row of tabs on the page colour, 15 px, an ink rule
+   under the one shown, a hairline under the row. */
+.nav {
+  display: flex;
+  gap: var(--space-8);
+  padding: 0 var(--gutter);
+  background: var(--color-bg-page);
+  border-bottom: 1px solid var(--color-border-default);
+  overflow-x: auto;
+}
+
+.tab,
+.on {
+  padding: 14px 0 12px;
+  border-bottom: 2px solid transparent;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--color-text-primary);
+}
+
+.on {
+  border-bottom-color: var(--color-text-primary);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}

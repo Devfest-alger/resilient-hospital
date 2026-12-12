@@ -197,6 +197,17 @@ S6 (169:4305) changed too: shorter share item texts, and the column hugs its con
 - Each mock has the same signature as the real function and names the issue it waits for.
 - A page using any mock shows a "Données simulées" tag. `?mock=off` hides it for screenshots.
 
+**`VITE_MOCK=all` keeps its data as `node.db` rows**, so screens see exactly what a node sends:
+
+| File | Holds |
+|---|---|
+| `mock/tables.ts` | One row type per SQLite table of `internal/store/store.go`, with exactly its columns: 0/1 flags, empty strings for "not set", JSON text columns |
+| `mock/seed.ts` | The invented rows: staff, patients (`P` + ULID), requests with their `request_events`, stays, beds, care entries, stock moves, rooms. National numbers start with 000000 |
+| `mock/read.ts` | Builds every answer from the rows as `internal/hospital` does: the patient join, `details`, `received` from `acks`, `call_them`, duplicates, stock counted from its moves, room states |
+| `mock/hospital.ts` | The routes: each writes rows (an event, then the row it changes) and answers through `read.ts` |
+
+Nothing a node works out is typed in by hand: change a row in `seed.ts`, and every answer follows. `mock.test.ts` reads the `CREATE TABLE` statements of `store.go` and fails if a seeded row has a column more or less, so a backend change shows here.
+
 | Mocked | Waits for |
 |---|---|
 | This node's hospital, department and post (`/api/node`) | #84 |
@@ -289,6 +300,11 @@ From the S12–S18 drafts, not yet raised on #84:
 10. No route to dismiss a possible duplicate, so "Ne pas lier" only hides it on the screen.
 11. Surgery room states have no component of their own: S17 reuses Bed status with other words.
 
+From S9 (#87), mocked in `api/network.ts` until the node answers them:
+
+12. Agreement status (#39): who votes, the leader, the last agreed entry and its time, whether this post is up to date.
+13. Requests still waiting for each department, as "n en attente" on S9: the node knows from its acks but has no route for it.
+
 ## 11. Tests
 
 - **Vitest:** request status mapping, banner state, `call()` error handling, dates in both languages.
@@ -312,7 +328,7 @@ In mock mode, any id with a password of 10 characters or more signs in; a shorte
 | Folder | Holds | Already there |
 |---|---|---|
 | `api/` | One typed function per route, all through `call()`. Types in `types.ts` | `session.ts`, `node.ts` (`departments/status`, `/api/node` mocked) |
-| `api/mock/` | `server.ts` answers every route when `VITE_MOCK=all`; `node.ts` for mocks that stay on with a real node | session, departments, node info |
+| `api/mock/` | `server.ts` answers every route when `VITE_MOCK=all`, from the `node.db` rows of `tables.ts` and `seed.ts` through `read.ts`; `node.ts` for mocks that stay on with a real node | session, departments, node info, every hospital route |
 | `app/` | `App.tsx` (router, React Query), `Shell.tsx` (top bar, banner, lock) | |
 | `components/<Name>/` | One component per Figma set: `Name.tsx`, `Name.module.css`, tests next to it | Button, Field, TopBar, ConnectionBanner, MockTag |
 | `screens/<screen>/` | One folder per screen: the page, its parts, its CSS module | `sign-in/` (S1, S1b) |
@@ -323,7 +339,7 @@ In mock mode, any id with a password of 10 characters or more signs in; a shorte
 **Steps for a screen:**
 
 1. Read the issue, the Figma frame and its flow section's "Note dev". Use Dev mode for exact sizes; each component set's description says how it is used.
-2. Add the API functions and types the screen needs to `api/`, and the same routes to `api/mock/server.ts` with invented data. A value with no route yet goes through `markMock()`, so the tag shows.
+2. Add the API functions and types the screen needs to `api/`. For a route the node has, add rows to `api/mock/seed.ts` and the route to `api/mock/hospital.ts`, built through `read.ts` as the Go code builds it. A value with no route yet goes through `markMock()`, so the tag shows.
 3. Add a route to `app/App.tsx` under `Shell` (hash routes, for example `#/requests`).
 4. Build the screen in `screens/<screen>/` from tokens (`var(--…)`), never raw colours or sizes. Reuse `components/`; a new Figma set becomes a new folder there.
 5. Put every word in `fr.ts` and `ar.ts`. Backend values get their labels from §8, never from the API's `message`.

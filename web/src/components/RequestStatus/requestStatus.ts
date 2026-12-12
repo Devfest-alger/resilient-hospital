@@ -1,5 +1,6 @@
 import type { Request } from '../../api/types'
 import type { TextKey } from '../../i18n/fr'
+import type { Glyph } from '../StateGlyph/StateGlyph'
 
 export type Status =
   | 'requested'
@@ -10,6 +11,18 @@ export type Status =
   | 'done'
   | 'declined'
   | 'cancelled'
+
+// The glyph before each status word (Figma 156:1199).
+export const STATUS_GLYPH: Record<Status, Glyph> = {
+  requested: 'queued',
+  received: 'delivered',
+  not_received: 'failed',
+  accepted: 'accepted',
+  in_progress: 'accepted',
+  done: 'admitted',
+  declined: 'declined',
+  cancelled: 'draft',
+}
 
 export interface RequestStatusView {
   status: Status

@@ -1,0 +1,13 @@
+# One node's clock is wrong; order and agreement do not depend on it.
+name: wrong-clock
+about: Hospital C's clock runs hours ahead. Agreement order does not change and nothing is doubled. A courier bundle dated over 10 minutes ahead is refused.
+blocked: the simulator has no action to set one container's clock. Podman cannot shift a container clock and the hospital program reads the system clock. Needs a clock offset in the hospital program or the simulator first.
+timeout: 3m
+steps:
+  - name: wait for the demo to settle
+    do: wait
+    for: 1s
+expect:
+  - name: no duplicate, every gateway holds the same agreed list
+    check: agreed
+    within: 60s

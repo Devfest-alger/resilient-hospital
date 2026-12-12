@@ -15,14 +15,18 @@ import (
 	"time"
 
 	"github.com/hashicorp/raft"
+
+	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/rules"
 	_ "modernc.org/sqlite"
 )
 
-// Entry is one agreed entry. Position counts from 1 and is the same in every
-// hospital.
+// Entry is one agreed entry. Position counts from 1, and Position and Decision
+// are the same in every hospital.
 type Entry struct {
 	Position uint64
 	Bytes    []byte
+	rules.Decision
 }
 
 var errClosed = errors.New("agree: stopped")
@@ -32,6 +36,9 @@ var errClosed = errors.New("agree: stopped")
 type entries struct {
 	db  *sql.DB
 	log *slog.Logger
+	dir func() (envelope.Directory, error) // whose signature is whose
+	// hold, in tests, keeps entries from being saved until it is closed.
+	hold chan struct{}
 
 	mu      sync.Mutex
 	changed chan struct{} // closed, then replaced, when an entry is added
@@ -39,7 +46,7 @@ type entries struct {
 	once    sync.Once
 }
 
-func openEntries(dir string, log *slog.Logger) (*entries, error) {
+func openEntries(dir string, signers func() (envelope.Directory, error), log *slog.Logger) (*entries, error) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "entries.db")+
 		"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(10000)&_txlock=immediate")
 	if err != nil {
@@ -61,7 +68,91 @@ INSERT OR IGNORE INTO applied (one, log_index) VALUES (1, 0);`); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &entries{db: db, log: log, changed: make(chan struct{}), closing: make(chan struct{})}, nil
+	e := &entries{db: db, log: log, dir: signers, changed: make(chan struct{}), closing: make(chan struct{})}
+	if err := e.upgrade(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return e, nil
+}
+
+// upgrade adds the decisions (#40) to a list made before them, and decides on
+// the entries it already holds.
+func (e *entries) upgrade() error {
+	var version int
+	if err := e.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version >= 1 {
+		// Tables the rules gained later (#179): IF NOT EXISTS, at every start.
+		_, err := e.db.Exec(rules.Schema)
+		return err
+	}
+	tx, err := e.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`ALTER TABLE entries ADD COLUMN answer TEXT NOT NULL DEFAULT '';
+		ALTER TABLE entries ADD COLUMN reason TEXT NOT NULL DEFAULT '';` + rules.Schema); err != nil {
+		return err
+	}
+	if err := e.redecide(tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// redecide decides on every entry again, from the first. The answers depend on
+// the entries alone, so they come out the same.
+func (e *entries) redecide(tx *sql.Tx) error {
+	ctx := context.Background()
+	dir, err := e.dir()
+	if err != nil {
+		return err
+	}
+	if err := rules.Reset(ctx, tx); err != nil {
+		return err
+	}
+	for after := uint64(0); ; {
+		rows, err := tx.Query(`SELECT position, hash, entry FROM entries WHERE position > ? ORDER BY position LIMIT 100`, after)
+		if err != nil {
+			return err
+		}
+		type row struct {
+			position    uint64
+			hash, entry []byte
+		}
+		var page []row
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.position, &r.hash, &r.entry); err != nil {
+				rows.Close()
+				return err
+			}
+			page = append(page, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		for _, r := range page {
+			d, err := rules.Decide(ctx, tx, r.entry, r.hash, dir)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE entries SET answer = ?, reason = ? WHERE position = ?`, d.Answer, d.Reason, r.position); err != nil {
+				return err
+			}
+			after = r.position
+		}
+	}
 }
 
 // stop ends a waiting Apply. Call it before Raft stops.
@@ -72,6 +163,13 @@ func (e *entries) stop() { e.once.Do(func() { close(e.closing) }) }
 // If the disk refuses, it tries again for ever: skipping one entry would make
 // this hospital's list different from the others'. Only agreement waits.
 func (e *entries) Apply(l *raft.Log) any {
+	if e.hold != nil { // tests only
+		select {
+		case <-e.hold:
+		case <-e.closing:
+			return errClosed
+		}
+	}
 	for {
 		select {
 		case <-e.closing:
@@ -109,8 +207,16 @@ func (e *entries) add(index uint64, entry []byte) (position uint64, err error) {
 		// The same entry proposed twice exists once.
 		err = tx.QueryRow(`SELECT position FROM entries WHERE hash = ?`, hash[:]).Scan(&position)
 		if errors.Is(err, sql.ErrNoRows) {
-			err = tx.QueryRow(`INSERT INTO entries (position, hash, entry)
-				SELECT COALESCE(MAX(position), 0) + 1, ?, ? FROM entries RETURNING position`, hash[:], entry).Scan(&position)
+			var dir envelope.Directory
+			var d rules.Decision
+			if dir, err = e.dir(); err == nil {
+				d, err = rules.Decide(context.Background(), tx, entry, hash[:], dir)
+			}
+			if err == nil {
+				err = tx.QueryRow(`INSERT INTO entries (position, hash, entry, answer, reason)
+					SELECT COALESCE(MAX(position), 0) + 1, ?, ?, ?, ? FROM entries RETURNING position`,
+					hash[:], entry, d.Answer, d.Reason).Scan(&position)
+			}
 		}
 		if err != nil {
 			return 0, err
@@ -157,13 +263,24 @@ func (e *entries) wait(ctx context.Context, entry []byte) (uint64, error) {
 	}
 }
 
+func (e *entries) decision(ctx context.Context, position uint64) (d rules.Decision, err error) {
+	err = e.db.QueryRowContext(ctx, `SELECT answer, reason FROM entries WHERE position = ?`, position).Scan(&d.Answer, &d.Reason)
+	return d, err
+}
+
+// saved is the last place in Raft's log whose entry is saved here.
+func (e *entries) saved(ctx context.Context) (n uint64, err error) {
+	err = e.db.QueryRowContext(ctx, `SELECT log_index FROM applied`).Scan(&n)
+	return n, err
+}
+
 func (e *entries) last(ctx context.Context) (n uint64, err error) {
 	err = e.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) FROM entries`).Scan(&n)
 	return n, err
 }
 
 func (e *entries) list(ctx context.Context, after uint64, limit int) ([]Entry, error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT position, entry FROM entries WHERE position > ? ORDER BY position LIMIT ?`, after, limit)
+	rows, err := e.db.QueryContext(ctx, `SELECT position, entry, answer, reason FROM entries WHERE position > ? ORDER BY position LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +288,7 @@ func (e *entries) list(ctx context.Context, after uint64, limit int) ([]Entry, e
 	var out []Entry
 	for rows.Next() {
 		var x Entry
-		if err := rows.Scan(&x.Position, &x.Bytes); err != nil {
+		if err := rows.Scan(&x.Position, &x.Bytes, &x.Answer, &x.Reason); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -278,6 +395,9 @@ func (e *entries) Restore(rc io.ReadCloser) error {
 	}
 	if _, err := r.ReadByte(); err != io.EOF {
 		return errors.New("agree: a snapshot has too much in it")
+	}
+	if err := e.redecide(tx); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`UPDATE applied SET log_index = ?`, index); err != nil {
 		return err

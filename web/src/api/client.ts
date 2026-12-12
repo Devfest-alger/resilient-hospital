@@ -53,7 +53,17 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<Re
     headers: body === undefined ? {} : { 'Content-Type': body instanceof Blob ? body.type : 'application/json' },
     body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
   })
-  return (await response.json()) as Reply<T>
+  const text = await response.text()
+  try {
+    return JSON.parse(text) as Reply<T>
+  } catch {
+    // The node's own 404 for a route it does not have (Go answers in plain
+    // text): the node did answer, so it is reachable. A department node does
+    // not pass the shared file's routes to its gateway yet (#43).
+    if (response.status === 404) return { data: null, error: { code: 'not_here', message: 'not on this node' } }
+    // Any other page that is not JSON (a proxy's error page): no answer.
+    throw new Error('not JSON')
+  }
 }
 
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {

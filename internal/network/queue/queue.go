@@ -439,51 +439,72 @@ func (q *Queue) Receive(w http.ResponseWriter, r *http.Request, caller string) {
 		refuse(http.StatusBadRequest, "data after the message")
 		return
 	}
+	code, why, err := q.accept(r.Context(), caller, m)
+	switch {
+	case why != "":
+		refuse(code, why)
+		return
+	case err != nil:
+		q.logger().Error("cannot store a message", "from", caller, "id", m.ID, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError) // the sender tries again
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(Receipt{ID: m.ID, Stored: true})
+}
+
+// Accept takes in a message that came another way than the peer port: a
+// courier bundle (#112). from must come from a signature checked against the
+// signed list, never from the message. It runs the same checks as Receive
+// and stores the message once, by sender and ID, whichever way came first.
+func (q *Queue) Accept(ctx context.Context, from string, m Message) error {
+	_, why, err := q.accept(ctx, from, m)
+	if why != "" {
+		return fmt.Errorf("%w: %s", ErrInvalid, why)
+	}
+	return err
+}
+
+// accept checks a decoded message from caller and stores it once. A refusal
+// gives the HTTP status and the reason; err is a failure to store.
+func (q *Queue) accept(ctx context.Context, caller string, m Message) (code int, why string, err error) {
 	handler, known := q.Kinds[m.Kind]
 	switch {
 	case !hospitalName.MatchString(caller):
-		refuse(http.StatusForbidden, "unknown sender")
-		return
+		return http.StatusForbidden, "unknown sender", nil
 	case m.To != q.Self:
-		refuse(http.StatusBadRequest, "not for this hospital")
-		return
+		return http.StatusBadRequest, "not for this hospital", nil
 	case m.Kind != KindNote && !known:
-		refuse(http.StatusBadRequest, "unknown kind")
-		return
+		return http.StatusBadRequest, "unknown kind", nil
 	}
 	if _, err := ulid.ParseStrict(m.ID); err != nil {
-		refuse(http.StatusBadRequest, "bad id")
-		return
+		return http.StatusBadRequest, "bad id", nil
 	}
 	if err := checkBody(m.Kind, m.Body); err != nil {
 		code := http.StatusBadRequest
 		if len(m.Body) > MaxBody {
 			code = http.StatusRequestEntityTooLarge
 		}
-		refuse(code, err.Error())
-		return
+		return code, err.Error(), nil
 	}
 	sentAt := m.At
 	if _, err := time.Parse(time.RFC3339, sentAt); err != nil {
 		sentAt = ""
 	}
 
-	stored, err := q.store(r.Context(), Incoming{From: caller, ID: m.ID, Kind: m.Kind, Body: m.Body, SentAt: sentAt}, handler)
+	stored, err := q.store(ctx, Incoming{From: caller, ID: m.ID, Kind: m.Kind, Body: m.Body, SentAt: sentAt}, handler)
 	if err != nil {
-		q.logger().Error("cannot store a message", "from", caller, "id", m.ID, "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError) // the sender tries again
-		return
+		return http.StatusInternalServerError, "", err
 	}
 	if stored && q.Audit != nil {
-		if _, err := q.Audit.Append(r.Context(), audit.Record{
+		if _, err := q.Audit.Append(ctx, audit.Record{
 			Who: caller, Role: "hospital", Action: "message_received", Decision: audit.Allowed,
 			Reason: m.Kind + " " + m.ID,
 		}); err != nil {
 			q.logger().Error("cannot record a message received", "id", m.ID, "err", err)
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(Receipt{ID: m.ID, Stored: true})
+	return http.StatusOK, "", nil
 }
 
 // store saves a message once. It reports whether it was new.
@@ -554,6 +575,20 @@ func Inbox(ctx context.Context, db *sql.DB, limit int) ([]Incoming, error) {
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// MarkDelivered marks messages to the hospital called to as delivered, inside
+// tx, when that hospital confirmed them another way: a signed courier receipt
+// (#112). Only messages still waiting change.
+func MarkDelivered(ctx context.Context, tx *sql.Tx, to string, ids []string, at time.Time) error {
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE outbox SET state = ?, last_error = '', done_at = ? WHERE id = ? AND to_hospital = ? AND state = ?`,
+			Delivered, at.UTC().Format(time.RFC3339), id, to, Waiting); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // WaitingCounts counts the messages waiting for each hospital, for the

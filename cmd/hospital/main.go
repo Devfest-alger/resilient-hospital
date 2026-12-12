@@ -6,11 +6,15 @@
 //	hospital peer hello ...      ask another hospital who it is
 //	hospital peer send ...       write to another hospital; it waits while that one is down
 //	hospital peer messages ...   what this hospital sent and received
+//	hospital peers ...           which hospitals can be reached, and messages waiting
+//	hospital courier ...         bundles for hospitals that are cut off, and their receipts
 //	hospital agree ...           see what the hospitals agreed on
 //	hospital https init ...      make the certificates for the screens
-//	hospital audit check ...     verify the audit chain
+//	hospital audit check ...     verify the audit chain, and its agreed checkpoint
+//	hospital audit checkpoint ... agree on the audit's latest fingerprint
 //	hospital staff init ...      create the first administrator
 //	hospital backup ...          save and restore a node's data, encrypted
+//	hospital recovery ...        split the backup key in three parts; two rebuild it
 //	hospital demo seed ...       load the invented story into a running hospital
 package main
 
@@ -32,6 +36,8 @@ import (
 
 	"github.com/Devfest-alger/resilient-hospital/internal/config"
 	"github.com/Devfest-alger/resilient-hospital/internal/lanhttps"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/agree"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/status"
 	"github.com/Devfest-alger/resilient-hospital/internal/node"
 	"github.com/Devfest-alger/resilient-hospital/internal/nodetls"
 	"github.com/Devfest-alger/resilient-hospital/web"
@@ -43,8 +49,14 @@ func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "directory" {
 		err = runDirectory(os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "join" {
+		err = runJoin(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "peer" {
 		err = runPeer(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "peers" {
+		err = runPeers(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "courier" {
+		err = runCourier(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "agree" {
 		err = runAgree(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "https" {
@@ -55,6 +67,8 @@ func main() {
 		err = runDemo(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "backup" {
 		err = runBackup(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	} else if len(os.Args) > 1 && os.Args[1] == "recovery" {
+		err = runRecovery(ctx, os.Args[2:], os.Stdout, os.Stderr)
 	} else if len(os.Args) > 1 && os.Args[1] == "staff" {
 		err = runStaff(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	} else {
@@ -114,7 +128,46 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	handler := routes(n.API())
+	// Before the screens' routes: the shared file needs it.
+	var agreement *agree.Agreement
+	var extra []func(*http.ServeMux)
+	var sendWaiting func(context.Context)
+	if peers != nil {
+		if agreement, err = openAgreement(cfg, peers, logger); err != nil {
+			logger.Error("no agreement with other hospitals", "error", err)
+		} else if add, run, closeShared, err := sharedRoutes(cfg, n, peers, agreement, logger); err != nil {
+			logger.Warn("no shared file", "error", err)
+		} else {
+			defer closeShared()
+			extra, sendWaiting = append(extra, add), run
+		}
+	}
+	// New hospitals (#180-#182): the invitations, the join door, and the
+	// administrator's screen. The door's server starts below.
+	var joinHandler http.Handler
+	var joinAddress string
+	if agreement != nil {
+		if book, err := openInvitations(cfg.Data, cfg.Hospital, peers); err != nil {
+			logger.Error("no invitations", "error", err)
+		} else if door, h, address, err := openJoin(cfg, peers, agreement, book, n.Audit, logger); err != nil {
+			book.Close()
+			logger.Error("no join door", "error", err)
+		} else {
+			defer book.Close()
+			defer door.Close()
+			inviteRoutes(cfg.Hospital, peers, book, n.Audit, logger)
+			joinHandler, joinAddress = h, address
+			extra = append(extra, hospitalRoutes(cfg.Hospital, peers, book, door, n.Audit, n.Staff, logger))
+		}
+	}
+	api := n.API(extra...)
+	var network *status.Tracker
+	if peers != nil {
+		// Before the peer port opens: it serves the command "hospital peers".
+		network = openStatus(cfg, n, peers, logger)
+		api = withNetworkStatus(api, n.Staff, network)
+	}
+	handler := routes(api)
 	if screenTLS != nil {
 		handler = lanhttps.Secure(handler)
 	}
@@ -152,20 +205,46 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		n.Run(ctx)
 	}()
 	if peers != nil {
-		// Before the peer port opens, which then serves it too.
-		if agreement, err := openAgreement(cfg, peers, logger); err != nil {
-			logger.Error("no agreement with other hospitals", "error", err)
-		} else {
+		if sendWaiting != nil {
+			wg.Go(func() { sendWaiting(ctx) })
+		}
+		// Opened before the peer port, which then serves it too.
+		if agreement != nil {
+			// The gateway's own audit: it records what crosses to other
+			// hospitals. Departments keep theirs (#52, docs/audit-checkpoints.md).
+			auditRoutes(cfg.Hospital, peers, agreement, n.Audit)
+			directoryRoutes(cfg.Hospital, peers, agreement, n.Audit, logger)
+			// The join door (#181), on the Nebula address: guests reach it.
+			// Like the peer port, it waits for Nebula's address.
+			if joinHandler != nil {
+				wg.Go(func() { servePeer(ctx, joinAddress, newServer(joinHandler, nil), logger.With("door", "join")) })
+			}
 			wg.Go(func() {
 				if err := agreement.Run(ctx); err != nil {
 					logger.Error("agreement stopped", "error", err)
 				}
 			})
+			wg.Go(func() { proposeCheckpoints(ctx, agreement, peers, n.Audit, logger) })
 		}
 		// Also before the peer port opens: messages to and from other
 		// hospitals, which wait in the outbox while one is down (#8).
 		messages := openQueue(cfg, n, peers, logger)
 		wg.Go(func() { messages.Run(ctx) })
+		wg.Go(func() { network.Run(ctx) })
+		if peers.testPage != "" {
+			ln, err := net.Listen("tcp", peers.testPage)
+			if err != nil {
+				logger.Error("no test page", "error", err)
+			} else {
+				logger.Warn("test page open: invented data only", "listen", peers.testPage, "demo", peers.demo)
+				page := newServer(testPage(cfg, n, peers, network, messages, logger), nil)
+				wg.Go(func() { serve(ctx, served{page, ln}) })
+			}
+		}
+		// Messages for a hospital that stays cut off are also copied into
+		// courier bundles (#112).
+		outbox := openOutbox(cfg, n, peers, network, logger)
+		wg.Go(func() { outbox.Run(ctx) })
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

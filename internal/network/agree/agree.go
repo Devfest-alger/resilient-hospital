@@ -33,6 +33,7 @@ import (
 	"github.com/Devfest-alger/resilient-hospital/internal/envelope"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
 	"github.com/Devfest-alger/resilient-hospital/internal/network/peer"
+	"github.com/Devfest-alger/resilient-hospital/internal/network/rules"
 )
 
 const (
@@ -106,7 +107,7 @@ func New(name, data string, p *peer.Peer, list func() (*directory.List, error), 
 		return nil, err
 	}
 	var err error
-	if a.entries, err = openEntries(a.dir, a.log); err != nil {
+	if a.entries, err = openEntries(a.dir, func() (envelope.Directory, error) { return list() }, a.log); err != nil {
 		return nil, fmt.Errorf("agreement: %w", err)
 	}
 	p.HandleProtocol(protocol, func(conn net.Conn, caller string) {
@@ -169,7 +170,12 @@ func (a *Agreement) Run(ctx context.Context) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("agreement: %w", err)
 	}
-	a.before.Store(old)
+	took, err := tookPart(bolt, snaps)
+	if err != nil {
+		return fmt.Errorf("agreement: %w", err)
+	}
+	// Started but nothing agreed (#102): the others may still start too.
+	a.before.Store(took || a.recovering.Load())
 	a.ready.Store(true)
 
 	var voters []string
@@ -215,6 +221,18 @@ func (a *Agreement) Run(ctx context.Context) error {
 	<-ctx.Done()
 	a.entries.stop()
 	return r.Shutdown().Error()
+}
+
+// tookPart reports whether a hospital's disk holds more than the first list of
+// voters. Nothing can be agreed without a leader, and a leader's first act is
+// to write an entry after that list, on itself and then on most hospitals.
+func tookPart(logs raft.LogStore, snaps raft.SnapshotStore) (bool, error) {
+	last, err := logs.LastIndex()
+	if err != nil {
+		return false, err
+	}
+	kept, err := snaps.List()
+	return last > 1 || len(kept) > 0, err
 }
 
 // begin decides how a hospital with nothing on its disk starts. Either nobody
@@ -286,13 +304,14 @@ func (a *Agreement) catchUp(ctx context.Context, r *raft.Raft) {
 	tick := time.NewTicker(a.opt.Every)
 	defer tick.Stop()
 	var until uint64
+	asked := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
-		if until == 0 {
+		if !asked {
 			_, leader := r.LeaderWithID()
 			if leader == "" || string(leader) == a.name {
 				continue
@@ -301,8 +320,11 @@ func (a *Agreement) catchUp(ctx context.Context, r *raft.Raft) {
 				a.log.Warn("catching up", "error", err)
 				continue
 			}
+			asked = true
 		}
-		if until == 0 || r.AppliedIndex() < until {
+		// What is saved, not what Raft has handed over: Raft counts an entry
+		// applied before it is saved (#102).
+		if saved, err := a.entries.saved(ctx); err != nil || saved < until {
 			continue
 		}
 		if err := os.Remove(a.marker()); err != nil {
@@ -335,7 +357,7 @@ func (a *Agreement) Propose(ctx context.Context, entry []byte) (uint64, error) {
 	case a.name:
 		_, err = a.apply(ctx, r, entry)
 	default:
-		err = a.call(ctx, leader, http.MethodPost, "/peer/agreement/entries", entry, new(uint64))
+		err = a.call(ctx, leader, http.MethodPost, "/peer/agreement/entries", entry, new(Result))
 	}
 	if err != nil {
 		return 0, fmt.Errorf("%w: %v", ErrNotAgreed, err)
@@ -384,9 +406,26 @@ func (a *Agreement) apply(ctx context.Context, r *running, entry []byte) (uint64
 	}
 }
 
+// Decision returns the answer every hospital gave the entry at a position.
+func (a *Agreement) Decision(ctx context.Context, position uint64) (rules.Decision, error) {
+	return a.entries.decision(ctx, position)
+}
+
+// AgreedList is the last agreed list of hospitals (#179), or nil before any.
+// Applying it is #172.
+func (a *Agreement) AgreedList(ctx context.Context) ([]byte, error) {
+	return rules.AgreedList(ctx, a.entries.db)
+}
+
 // Entries returns at most limit agreed entries after a position.
 func (a *Agreement) Entries(ctx context.Context, after uint64, limit int) ([]Entry, error) {
 	return a.entries.list(ctx, after, limit)
+}
+
+// Result is where an entry was agreed, and the answer.
+type Result struct {
+	Position uint64 `json:"position"`
+	rules.Decision
 }
 
 // Line describes an agreed entry, without its content.
@@ -394,6 +433,7 @@ type Line struct {
 	Position uint64 `json:"position"`
 	Hash     string `json:"hash"` // SHA-256
 	Size     int    `json:"size"`
+	rules.Decision
 }
 
 // Status is where a hospital is in the agreement.
@@ -470,11 +510,17 @@ func (a *Agreement) routes() {
 			answer(w, nil, errors.New("not started"))
 			return
 		}
+		// The Barrier returns once everything agreed before it is saved
+		// here: then what is saved here is everything agreed.
 		err := r.VerifyLeader().Error()
 		if err == nil {
 			err = r.Barrier(5 * time.Second).Error()
 		}
-		answer(w, r.CommitIndex(), err)
+		var saved uint64
+		if err == nil {
+			saved, err = a.entries.saved(req.Context())
+		}
+		answer(w, saved, err)
 	})
 	a.peer.Handle("POST /peer/agreement/entries", func(w http.ResponseWriter, req *http.Request, caller string) {
 		entry, err := io.ReadAll(http.MaxBytesReader(w, req.Body, MaxEntry+1))
@@ -494,7 +540,11 @@ func (a *Agreement) routes() {
 		default: // never passed on again: two hospitals could each think the other leads
 			position, err = a.apply(ctx, r, entry)
 		}
-		answer(w, position, err)
+		var d rules.Decision
+		if err == nil {
+			d, err = a.Decision(ctx, position)
+		}
+		answer(w, Result{position, d}, err)
 	})
 	a.peer.Handle("GET /peer/agreement/entries", func(w http.ResponseWriter, req *http.Request, caller string) {
 		if caller != a.name {
@@ -504,7 +554,7 @@ func (a *Agreement) routes() {
 		all, err := a.Entries(req.Context(), 0, 1000)
 		out := []Line{}
 		for _, e := range all {
-			out = append(out, Line{e.Position, fmt.Sprintf("%x", sha256.Sum256(e.Bytes)), len(e.Bytes)})
+			out = append(out, Line{e.Position, fmt.Sprintf("%x", sha256.Sum256(e.Bytes)), len(e.Bytes), e.Decision})
 		}
 		answer(w, out, err)
 	})

@@ -86,12 +86,13 @@ type net3 struct {
 	dirs map[string]string
 	up   map[string]*Agreement
 	halt map[string]func()
+	hold map[string]chan struct{} // entries wait for it before being saved
 }
 
 func hospitals(t *testing.T, tune func(*raft.Config), start ...string) *net3 {
 	t.Helper()
 	n := &net3{t: t, tune: tune, list: signedList(t, "A", "B", "C"),
-		at: map[string]string{}, dirs: map[string]string{}, up: map[string]*Agreement{}, halt: map[string]func(){}}
+		at: map[string]string{}, dirs: map[string]string{}, up: map[string]*Agreement{}, halt: map[string]func(){}, hold: map[string]chan struct{}{}}
 	for _, h := range []string{"A", "B", "C"} {
 		n.dirs[h] = t.TempDir()
 	}
@@ -133,6 +134,9 @@ func (n *net3) start(h string) {
 	if err != nil {
 		n.t.Fatal(err)
 	}
+	n.mu.Lock()
+	a.entries.hold = n.hold[h]
+	n.mu.Unlock()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		n.t.Fatal(err)
@@ -269,7 +273,13 @@ func TestAllShowTheSamePosition(t *testing.T) {
 }
 
 func TestManyAtOnce(t *testing.T) {
-	n := hospitals(t, quick, "A", "B", "C")
+	// Sixty proposals at once, on a machine that may be busy: slower heartbeats
+	// keep a late one from costing the leader its place mid-commit (#162).
+	calm := func(c *raft.Config) {
+		quick(c)
+		c.HeartbeatTimeout, c.ElectionTimeout, c.LeaderLeaseTimeout = 1500*time.Millisecond, 1500*time.Millisecond, 1000*time.Millisecond
+	}
+	n := hospitals(t, calm, "A", "B", "C")
 	n.agree("A", "invented 0") // the leader is settled
 	var wg sync.WaitGroup
 	for i := range 60 {
@@ -495,7 +505,7 @@ func (closeable) Close() error { return nil }
 
 func opened(t *testing.T) *entries {
 	t.Helper()
-	e, err := openEntries(t.TempDir(), slog.New(slog.DiscardHandler))
+	e, err := openEntries(t.TempDir(), func() (envelope.Directory, error) { return signedList(t, "A", "B", "C"), nil }, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

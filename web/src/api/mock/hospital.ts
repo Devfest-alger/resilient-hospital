@@ -1,417 +1,520 @@
-import type {
-  BirthIn,
-  CareEntry,
-  Child,
-  Department,
-  Given,
-  ImageRef,
-  LabValue,
-  Patient,
-  PatientIn,
-  ReadinessItem,
-  Reply,
-  Request,
-  RequestIn,
-  Slot,
-  Specimen,
-  Step,
-  Stay,
-} from '../types'
+import type { BirthIn, Department, ImageRef, LabValue, PatientIn, ReadinessItem, Reply, RequestIn, Step, StockLine } from '../types'
 import { READINESS, STEPS } from '../types'
-import { ago, seed } from './store'
+import * as read from './read'
+import { Invalid, type Here } from './read'
+import { LIFE, ago, seed, source, ulid } from './seed'
+import { sharedReply } from './shared'
+import type { PatientRow, RequestRow, StayRow } from './tables'
 
-// The hospital routes for VITE_MOCK=all. Checks only what a screen must show; the node checks the rest.
+// The hospital routes for VITE_MOCK=all. Every route reads and writes the
+// rows of tables.ts, and answers through read.ts, as a node does from
+// node.db. It checks what a screen must show; the node checks the rest.
 
 type Body = Record<string, unknown>
 type Signed = { id: string; department: Department }
 type Handler = (match: string[], body: Body, query: URLSearchParams, who: Signed) => Reply<unknown>
 
-const db = seed()
-const drafts: Record<string, { values: LabValue[]; entered_by: string; entered_at: string }> = {}
-const reports: Record<string, { conclusion: string; written_by: string; written_at: string; image?: ImageRef }> = {}
-let serial = 100
+export const db = seed()
+let seq = Math.max(0, ...db.request_events.map((e) => e.seq))
 
 const ok = (data: unknown): Reply<unknown> => ({ data, error: null })
-const fail = (code: string, message: string, data: unknown = null): Reply<unknown> => ({
-  data,
-  error: { code, message },
-})
-const newId = (prefix: string) => `${prefix}01MOCK${++serial}`
+const fail = (code: string, message: string, data: unknown = null): Reply<unknown> => ({ data, error: { code, message } })
+const invalid = (message: string) => fail('invalid', `invalid: ${message}`)
+const notFound = fail('not_found', 'Not found.')
 const now = () => ago(0)
+const here = (who: Signed): Here => ({ departments: [who.department], source: source(who.department), now: new Date() })
 
-const patient = (id: string) => db.patients.find((p) => p.id === id)
-const request = (id: string) => db.requests.find((r) => r.id === id)
-const open = (r: Request) => ['requested', 'accepted', 'in_progress'].includes(r.state)
+const OPEN = ['requested', 'accepted', 'in_progress']
+const TARGET: Record<string, Department> = { lab: 'laboratory', medicine: 'pharmacy', imaging: 'radiology', surgery: 'surgery' }
 
-// P01JX4B and P01JX4C are the same woman, registered twice.
-function detail(p: Patient) {
-  const twin = p.possible_duplicate ? db.patients.filter((o) => o.id === 'P01JX4C' && o.id !== p.id) : []
-  return { ...p, linked: [], possible_duplicates: twin }
+// --- requests: an event, then the row it changes ---
+
+function requestEvent(r: RequestRow, type: string, who: Signed, data: object = {}) {
+  db.request_events.push({
+    id: ulid(now()), request: r.id, type, department: who.department, life: LIFE, seq: ++seq,
+    source: source(who.department), at: now(), by: who.id, data: JSON.stringify({ department: who.department, ...data }),
+  })
 }
 
-function careView(id: string) {
-  return (db.care[id] ??= { patient: id, allergies: { status: 'unknown' }, entries: [], children: [] })
+function details(r: RequestRow): Record<string, unknown> {
+  return JSON.parse(r.details) as Record<string, unknown>
 }
 
-// Move a request to a later step, as the node does: steps only go forward.
-function toStep(r: Request, step: Step, who: Signed): Reply<unknown> {
-  if (!['accepted', 'in_progress'].includes(r.state)) return fail('invalid', `invalid: not possible from ${r.state}`)
-  const steps: readonly string[] = STEPS[r.kind]
-  if (steps.indexOf(step) <= steps.indexOf(r.step)) return fail('invalid', `invalid: ${step} is not ahead`)
-  Object.assign(r, { state: 'in_progress', step, worker_by: who.id, worker_at: now() })
-  if (step === steps[steps.length - 1]) r.state = 'done'
-  return ok(r)
+function setDetails(r: RequestRow, extra: Record<string, unknown>) {
+  r.details = JSON.stringify({ ...details(r), ...extra })
 }
 
-function addCare(id: string, body: Body, who: Signed): Reply<unknown> {
-  const view = careView(id)
-  const entry = { department: who.department as CareEntry['department'], at: now(), by: who.id }
-  if (body.kind === 'arrival') {
-    const arrival = { ...body } as unknown as CareEntry['arrival'] & { kind?: string }
-    delete arrival.kind
-    const made: CareEntry = { ...entry, type: 'care.vitals', arrival }
-    view.entries.push(made)
-    view.allergies = { ...arrival.allergies, by: who.id, at: now() }
-    return ok(made)
-  }
-  if (body.kind === 'medicine') {
-    const given: Given = { medicine: String(body.medicine), quantity: Number(body.quantity), batches: [] }
-    view.entries.push({ ...entry, type: 'care.medicine_given', medicine: given })
-    return ok(given)
-  }
-  if (body.kind === 'birth') {
-    const children: Child[] = (body.children as BirthIn[]).map((c) => {
-      const child: Patient = {
-        id: newId('P'),
-        sex: c.sex,
-        identity_confirmed: false,
-        registered_at: now(),
-        registered_by: who.id,
-        registered_in: 'maternity',
-        possible_duplicate: false,
-      }
-      db.patients.push(child)
-      careView(child.id).mother = id
-      return { ...c, patient: child.id }
+const answer = (r: RequestRow, who: Signed) => ok(read.request(db, here(who), r.id))
+
+// Steps only go forward. The last step makes the request done.
+function toStep(r: RequestRow, step: Step, who: Signed, data: object = {}): Reply<unknown> {
+  if (!['accepted', 'in_progress'].includes(r.state)) return invalid(`not possible from ${r.state}`)
+  const steps: readonly string[] = STEPS[r.kind as keyof typeof STEPS]
+  if (steps.indexOf(step) <= steps.indexOf(r.step)) return invalid(`${step} is not ahead`)
+  requestEvent(r, 'request.step', who, { step, ...data })
+  Object.assign(r, { state: step === steps[steps.length - 1] ? 'done' : 'in_progress', step, worker_by: who.id, worker_at: now() })
+  return answer(r, who)
+}
+
+// Takes up to quantity of a medicine from a place, oldest usable batches
+// first, as moves out to a patient. Returns what was taken.
+function take(from: string, medicine: string, quantity: number, who: Signed, patient: string, request = ''): StockLine[] {
+  const today = now().slice(0, 10)
+  const taken: StockLine[] = []
+  for (const line of read.stockLines(db, from, medicine)) {
+    if (quantity === 0) break
+    if (line.expiry < today) continue
+    const n = Math.min(line.quantity, quantity)
+    quantity -= n
+    taken.push({ ...line, quantity: n, expired: false })
+    db.stock_moves.push({
+      id: ulid(now()), kind: 'move', from_loc: from, to_loc: '', medicine, batch: line.batch, expiry: line.expiry,
+      quantity: n, patient, request, reason: '', at: now(), by: who.id,
     })
-    view.children.push(...children)
-    view.entries.push({ ...entry, type: 'care.birth', birth: children })
-    return ok(children.map((c) => c.patient))
   }
-  return fail('invalid', 'invalid: kind is arrival, medicine or birth')
+  return taken
 }
 
-function discharge(stay: Stay, body: Body, who: Signed): Reply<unknown> {
-  const decisions = (body.decisions ?? {}) as Record<string, string>
-  const pending = db.requests.filter((r) => r.patient === stay.patient && open(r) && !decisions[r.id])
-  if (pending.length) return fail('decide', 'Decide for each open request.', pending)
-  for (const r of db.requests) if (decisions[r.id] === 'cancel') r.state = 'cancelled'
-  for (const b of db.beds) if (b.patient === stay.patient) Object.assign(b, { state: 'to_clean', patient: '', stay: '' })
-  return ok(Object.assign(stay, { open: false, closed_at: now(), closed_by: who.id }))
-}
-
-function requestAction(r: Request, action: string, body: Body, who: Signed): Reply<unknown> {
-  const stamp = { worker_by: who.id, worker_at: now() }
+function requestAction(r: RequestRow, action: string, body: Body, who: Signed): Reply<unknown> {
   switch (action) {
     case 'accept':
-      if (r.state !== 'requested') return fail('invalid', `invalid: not possible from ${r.state}`)
-      return ok(Object.assign(r, { state: 'accepted' }, stamp))
+      if (r.state !== 'requested') return invalid(`not possible from ${r.state}`)
+      requestEvent(r, 'request.accepted', who)
+      Object.assign(r, { state: 'accepted', worker_by: who.id, worker_at: now() })
+      return answer(r, who)
     case 'decline':
-      if (!body.reason) return fail('invalid', 'invalid: a reason is needed')
-      return ok(Object.assign(r, { state: 'declined', decline_reason: String(body.reason) }, stamp))
+      if (!body.reason) return invalid('a reason is needed')
+      requestEvent(r, 'request.declined', who, { reason: body.reason })
+      Object.assign(r, { state: 'declined', decline_reason: String(body.reason), worker_by: who.id, worker_at: now() })
+      return answer(r, who)
     case 'done':
-      return ok(Object.assign(r, { state: 'done' }, stamp))
+      requestEvent(r, 'request.done', who)
+      Object.assign(r, { state: 'done', worker_by: who.id, worker_at: now() })
+      return answer(r, who)
     case 'step':
       return toStep(r, body.step as Step, who)
     case 'cancel':
-      if (r.cancel_asked || !open(r)) return fail('invalid', 'invalid: cannot cancel now')
-      return ok(Object.assign(r, { cancel_asked: true }, r.state === 'in_progress' ? {} : { state: 'cancelled' }))
+      if (r.cancel_asked || !OPEN.includes(r.state)) return invalid('cannot cancel now')
+      requestEvent(r, 'request.cancel_asked', who)
+      r.cancel_asked = 1
+      if (r.state !== 'in_progress') r.state = 'cancelled'
+      return answer(r, who)
     case 'specimen':
-      r.specimen = body as unknown as Specimen
-      if (r.state === 'requested') return ok(Object.assign(r, { state: 'in_progress', step: 'collected' }, stamp))
+      setDetails(r, { specimen: body })
+      if (r.state === 'requested') {
+        requestEvent(r, 'request.step', who, { step: 'collected' })
+        Object.assign(r, { state: 'in_progress', step: 'collected', worker_by: who.id, worker_at: now() })
+        return answer(r, who)
+      }
       return toStep(r, 'collected', who)
     case 'result':
-      drafts[r.id] = { values: body.values as LabValue[], entered_by: who.id, entered_at: now() }
+      db.lab_drafts.push({
+        id: ulid(now()), request: r.id, at: now(), by: who.id,
+        data: JSON.stringify({ values: body.values as LabValue[], entered_by: who.id, entered_at: now() }),
+      })
       return toStep(r, 'entered', who)
     case 'release': {
-      const draft = drafts[r.id]
-      if (!draft) return fail('invalid', 'invalid: no result was entered')
-      if (body.one_person && !body.reason) return fail('invalid', 'invalid: a reason is needed')
-      r.result = {
-        ...draft,
-        verified_by: who.id,
-        verified_at: now(),
-        verified_by_one_person: Boolean(body.one_person),
-        one_person_reason: String(body.reason ?? ''),
-      }
+      const draft = db.lab_drafts.filter((d) => d.request === r.id).pop()
+      if (!draft) return invalid('no result was entered')
+      if (body.one_person && !body.reason) return invalid('a reason is needed')
+      const entered = JSON.parse(draft.data) as object
+      setDetails(r, {
+        result: {
+          ...entered, verified_by: who.id, verified_at: now(), verified_by_one_person: Boolean(body.one_person),
+          ...(body.one_person ? { one_person_reason: String(body.reason) } : {}),
+        },
+      })
       return toStep(r, 'released', who)
     }
-    case 'dispense':
-      r.dispensed = Math.min(r.quantity ?? 0, 3)
-      return toStep(r, 'dispensed', who)
+    case 'dispense': {
+      const d = details(r)
+      const taken = take('pharmacy', String(d.medicine), Number(d.quantity ?? 0), who, r.patient, r.id)
+      const dispensed = taken.reduce((n, l) => n + l.quantity, 0)
+      setDetails(r, { dispensed })
+      return toStep(r, 'dispensed', who, { dispensed })
+    }
     case 'schedule':
-      r.slot = body as unknown as Slot
-      if (r.state === 'requested') return ok(Object.assign(r, { state: 'in_progress', step: 'scheduled' }, stamp))
+      setDetails(r, { slot: body })
+      if (r.state === 'requested') {
+        requestEvent(r, 'request.step', who, { step: 'scheduled' })
+        Object.assign(r, { state: 'in_progress', step: 'scheduled', worker_by: who.id, worker_at: now() })
+        return answer(r, who)
+      }
       return toStep(r, 'scheduled', who)
     case 'readiness':
     case 'start': {
       const checked = (body.checked ?? null) as ReadinessItem[] | null
       const missing = READINESS.filter((item) => !checked?.includes(item))
-      if (action === 'start' && missing.length && !body.reason) {
-        return fail('invalid', 'invalid: say why it starts with items missing')
-      }
-      r.readiness = { checked, missing }
-      if (action === 'start') r.start_reason = String(body.reason ?? '')
-      return toStep(r, action === 'start' ? 'started' : 'ready', who)
+      if (action === 'start' && missing.length && !body.reason) return invalid('say why it starts with items missing')
+      setDetails(r, { readiness: { checked, missing }, ...(action === 'start' ? { start_reason: String(body.reason ?? '') } : {}) })
+      return toStep(r, action === 'start' ? 'started' : 'ready', who, action === 'start' ? { reason: body.reason } : {})
     }
     case 'report':
-      reports[r.id] = { ...reports[r.id], conclusion: String(body.conclusion), written_by: who.id, written_at: now() }
-      return ok(reports[r.id])
+      db.imaging_drafts.push({ id: ulid(now()), request: r.id, conclusion: String(body.conclusion), at: now(), by: who.id })
+      return ok(reportDraft(r.id))
     default: {
-      const report = reports[r.id]
-      if (!report) return fail('invalid', 'invalid: no report was written')
-      r.report = { ...report, released_by: who.id, released_at: now() }
+      const draft = reportDraft(r.id)
+      if (!draft) return invalid('no report was written')
+      setDetails(r, { report: { ...draft, released_by: who.id, released_at: now() } })
       return toStep(r, 'released', who)
     }
   }
 }
 
-function createRequest(input: RequestIn, who: Signed): Reply<unknown> {
-  const p = patient(input.patient)
-  if (!p) return fail('not_found', 'Not found.')
-  if (!input.reason) return fail('invalid', 'invalid: a reason is needed')
-  const target: Record<string, Department> = {
-    lab: 'laboratory',
-    medicine: 'pharmacy',
-    imaging: 'radiology',
-    surgery: 'surgery',
-  }
-  const made: Request = {
-    ...input,
-    id: newId('R'),
-    patient: p.id,
-    patient_name: p.name_fr ?? p.name_ar ?? '',
-    identity_confirmed: p.identity_confirmed,
-    created_at: now(),
-    created_by: who.id,
-    state: 'requested',
-    step: '',
-    cancel_asked: false,
-    worker_by: '',
-    worker_at: '',
-    decline_reason: '',
-    received: true,
-    call_them: false,
-    from: input.from ?? who.department,
-    to: input.to ?? target[input.kind],
-    ...(input.kind === 'medicine' ? { allergies: careView(p.id).allergies } : {}),
-  }
-  db.requests.push(made)
-  return ok(made)
+// The report as written, with its image, until it is released.
+function reportDraft(request: string) {
+  const d = db.imaging_drafts.filter((x) => x.request === request).pop()
+  if (!d) return undefined
+  const part = db.image_parts.filter((p) => p.request === request).pop()
+  const image: ImageRef | undefined = part
+    ? { sha256: part.sha256, type: part.type as ImageRef['type'], size: part.size, parts: part.parts }
+    : undefined
+  return { conclusion: d.conclusion, written_by: d.by, written_at: d.at, ...(image ? { image } : {}) }
 }
 
-function listRequests(query: URLSearchParams, who: Signed): Reply<unknown> {
-  const department = (query.get('department') ?? who.department) as Department
-  const urgentFirst = (a: Request, b: Request) =>
-    Number(b.priority === 'urgent') - Number(a.priority === 'urgent') || a.created_at.localeCompare(b.created_at)
-  switch (query.get('box')) {
-    case 'in':
-      return ok(db.requests.filter((r) => r.to === department && open(r)).sort(urgentFirst))
-    case 'out':
-      return ok(db.requests.filter((r) => r.from === department).sort((a, b) => b.created_at.localeCompare(a.created_at)))
-    default:
-      return fail('invalid', 'invalid: box is in or out')
+function createRequest(input: RequestIn, who: Signed): Reply<unknown> {
+  const p = db.patients.find((x) => x.id === input.patient)
+  if (!p) return notFound
+  if (!input.reason) return invalid('a reason is needed')
+  const from = input.from ?? who.department
+  const to = input.kind === 'handover' ? input.to : TARGET[input.kind]
+  if (!to) return invalid('a handover needs "to"')
+  const extra: Record<string, unknown> = {}
+  if (input.medicine) Object.assign(extra, { medicine: input.medicine, quantity: input.quantity })
+  if (input.handover) extra.handover = input.handover
+  const r: RequestRow = {
+    id: 'R' + ulid(now()), patient: p.id, kind: input.kind, from_dept: from, to_dept: to, priority: input.priority,
+    reason: input.reason, created_at: now(), created_by: who.id, created_source: source(from), created_seq: 0,
+    state: 'requested', step: '', cancel_asked: 0, worker_by: '', worker_at: '', decline_reason: '',
+    details: JSON.stringify(extra),
+  }
+  requestEvent(r, 'request.created', who, { patient: p.id, kind: r.kind, to, priority: r.priority, reason: r.reason, ...extra })
+  r.created_seq = seq
+  db.requests.push(r)
+  // In the mock, every department that is up reads the feed at once.
+  for (const ack of db.acks) if (ack.source === r.created_source && ack.reader === to && to !== 'pharmacy') ack.after = seq
+  return answer(r, who)
+}
+
+// --- patients ---
+
+function patientRow(identity: Omit<PatientIn, 'provisional'>, who: Signed, confirmed: boolean): PatientRow {
+  const birthYear = identity.birth_date
+    ? Number(identity.birth_date.slice(0, 4))
+    : identity.approx_age !== undefined ? new Date().getFullYear() - identity.approx_age : 0
+  const name_fr = identity.name_fr ?? ''
+  const name_ar = identity.name_ar ?? ''
+  return {
+    id: 'P' + ulid(now()), name_fr, name_ar, norm_fr: read.normalize(name_fr), norm_ar: read.normalize(name_ar),
+    sex: identity.sex, birth_date: identity.birth_date ?? '', birth_year: birthYear, nin: identity.nin ?? '',
+    hospital_number: identity.hospital_number ?? '', confirmed: confirmed ? 1 : 0,
+    registered_at: now(), registered_by: who.id, registered_in: who.department,
   }
 }
 
 function registerPatient(input: PatientIn, who: Signed): Reply<unknown> {
-  const { provisional, approx_age, ...identity } = input
-  const same = identity.nin && db.patients.find((p) => p.nin === identity.nin)
-  if (same) return fail('exists', 'A patient with this NIN exists.', same)
-  const made: Patient = {
-    ...identity,
-    id: newId('P'),
-    approx_birth_year: approx_age === undefined ? undefined : new Date().getFullYear() - approx_age,
-    identity_confirmed: !provisional,
-    registered_at: now(),
-    registered_by: who.id,
-    registered_in: who.department,
-    possible_duplicate: false,
-  }
-  db.patients.push(made)
-  return ok(made)
+  const { provisional, ...identity } = input
+  const same = identity.nin ? db.patients.find((p) => p.nin === identity.nin) : undefined
+  if (same) return fail('exists', 'A patient with this NIN exists.', read.toPatient(same))
+  const row = patientRow(identity, who, !provisional)
+  db.patients.push(row)
+  return ok(read.toPatient(row))
 }
 
+function link(id: string, other: string, linked: boolean, who: Signed): Reply<unknown> {
+  if (!db.patients.some((p) => p.id === other) || id === other) return notFound
+  const [a, b] = id < other ? [id, other] : [other, id]
+  const row = db.patient_links.find((l) => l.a === a && l.b === b)
+  if (row) Object.assign(row, { linked: linked ? 1 : 0, at: now(), by: who.id })
+  else db.patient_links.push({ a, b, linked: linked ? 1 : 0, at: now(), by: who.id })
+  return ok(read.detail(db, id))
+}
+
+// --- care ---
+
+function addCare(id: string, body: Body, who: Signed): Reply<unknown> {
+  const entry = (type: string, data: object) =>
+    db.care_entries.push({
+      id: ulid(now()), patient: id, type, department: who.department, at: now(), by: who.id,
+      data: JSON.stringify({ department: who.department, ...data }),
+    })
+  if (body.kind === 'arrival') {
+    const arrival = { ...body }
+    delete arrival.kind
+    entry('care.vitals', arrival)
+    return ok(read.careView(db, id).entries.at(-1))
+  }
+  if (body.kind === 'medicine') {
+    const medicine = String(body.medicine)
+    const quantity = Number(body.quantity)
+    const usable = read
+      .stockLines(db, who.department, medicine)
+      .filter((l) => l.expiry >= now().slice(0, 10))
+      .reduce((n, l) => n + l.quantity, 0)
+    if (usable < quantity) return invalid(`only ${usable} usable here`)
+    const given = { medicine, quantity, batches: take(who.department, medicine, quantity, who, id) }
+    entry('care.medicine_given', { medicine: given })
+    return ok(given)
+  }
+  if (body.kind === 'birth') {
+    const children = (body.children as BirthIn[]).map((c) => {
+      const row = patientRow({ sex: c.sex, birth_date: c.born_at.slice(0, 10) }, who, false)
+      db.patients.push(row)
+      db.newborns.push({ child: row.id, mother: id, born_at: c.born_at, sex: c.sex, weight_grams: c.weight_grams })
+      return { ...c, patient: row.id }
+    })
+    entry('care.birth', { children })
+    return ok(children.map((c) => c.patient))
+  }
+  return invalid('kind is arrival, medicine or birth')
+}
+
+// --- stays and beds ---
+
 function openStay(body: Body, who: Signed): Reply<unknown> {
-  const p = patient(String(body.patient))
-  if (!p) return fail('not_found', 'Not found.')
-  if (db.stays.some((s) => s.patient === p.id && s.open)) return fail('invalid', 'invalid: already has an open stay')
-  const stay: Stay = {
-    id: newId('S'),
-    patient: p.id,
-    patient_name: p.name_fr ?? p.name_ar ?? '',
-    reason: String(body.reason),
-    opened_in: who.department,
-    responsible: body.department as Department,
-    opened_at: now(),
-    opened_by: who.id,
-    open: true,
-    closed_at: '',
-    closed_by: '',
+  const p = db.patients.find((x) => x.id === body.patient)
+  if (!p) return notFound
+  if (db.stays.some((s) => s.patient === p.id && s.open === 1)) return invalid('already has an open stay')
+  const stay: StayRow = {
+    id: 'S' + ulid(now()), patient: p.id, reason: String(body.reason), opened_in: who.department,
+    responsible: String(body.department), opened_at: now(), opened_by: who.id, open: 1, closed_at: '', closed_by: '',
   }
   db.stays.push(stay)
-  return ok(stay)
+  db.stay_events.push({
+    id: ulid(now()), stay: stay.id, type: 'stay.opened', department: who.department, at: now(), by: who.id,
+    data: JSON.stringify({ department: who.department, patient: p.id, reason: stay.reason, responsible: stay.responsible }),
+  })
+  return ok(read.toStay(db, stay))
+}
+
+function discharge(stay: StayRow, body: Body, who: Signed): Reply<unknown> {
+  const decisions = (body.decisions ?? {}) as Record<string, string>
+  const pending = db.requests.filter((r) => r.patient === stay.patient && OPEN.includes(r.state) && !decisions[r.id])
+  if (pending.length) return fail('decide', 'Decide for each open request.', pending.map((r) => read.request(db, here(who), r.id)))
+  for (const r of db.requests) {
+    if (decisions[r.id] === 'cancel' && OPEN.includes(r.state)) {
+      requestEvent(r, 'request.cancelled', who)
+      r.state = 'cancelled'
+    }
+  }
+  for (const b of db.beds) {
+    if (b.stay === stay.id) Object.assign(b, { state: 'to_clean', patient: '', stay: '', at: now() })
+  }
+  Object.assign(stay, { open: 0, closed_at: now(), closed_by: who.id })
+  db.stay_events.push({
+    id: ulid(now()), stay: stay.id, type: 'stay.closed', department: who.department, at: now(), by: who.id,
+    data: JSON.stringify({ department: who.department, decisions }),
+  })
+  return ok(read.toStay(db, stay))
 }
 
 function bedAction(id: string, action: string, body: Body): Reply<unknown> {
   const bed = db.beds.find((b) => b.id === id)
-  if (!bed) return fail('not_found', 'Not found.')
+  if (!bed) return notFound
   if (action === 'assign') {
     const stay = db.stays.find((s) => s.id === body.stay)
-    if (bed.state !== 'free' || !stay?.open) return fail('invalid', 'invalid: the bed is not free or the stay is closed')
-    return ok(Object.assign(bed, { state: 'used', patient: stay.patient, stay: stay.id, at: now() }))
+    if (bed.state !== 'free' || stay?.open !== 1) return invalid('the bed is not free or the stay is closed')
+    Object.assign(bed, { state: 'used', patient: stay.patient, stay: stay.id, at: now() })
+    return ok(bed)
   }
-  if (bed.state === 'used' && body.state !== 'to_clean') return fail('invalid', 'invalid: a used bed can only go to cleaning')
-  return ok(Object.assign(bed, { state: body.state, patient: '', stay: '', at: now() }))
+  if (bed.state === 'used' && body.state !== 'to_clean') return invalid('a used bed can only go to cleaning')
+  Object.assign(bed, { state: body.state, patient: '', stay: '', at: now() })
+  return ok(bed)
 }
 
-function correctStock(body: Body): Reply<unknown> {
-  const lines = (db.stock[String(body.location)] ??= [])
-  let line = lines.find((l) => l.medicine === body.medicine && l.batch === body.batch)
-  if (!line) {
-    line = { medicine: String(body.medicine), batch: String(body.batch), expiry: String(body.expiry), quantity: 0, expired: false }
-    lines.push(line)
-  }
-  if (line.quantity + Number(body.delta) < 0) return fail('invalid', 'invalid: the stock would go below zero')
-  line.quantity += Number(body.delta)
-  return ok(line)
+// --- stock ---
+
+function correctStock(body: Body, who: Signed): Reply<unknown> {
+  const location = String(body.location)
+  const delta = Number(body.delta)
+  const line = read.stockLines(db, location, String(body.medicine)).find((l) => l.batch === body.batch)
+  if (delta === 0) return invalid('a correction changes the count')
+  if ((line?.quantity ?? 0) + delta < 0) return invalid('the stock would go below zero')
+  db.stock_moves.push({
+    id: ulid(now()), kind: 'correction', from_loc: delta < 0 ? location : '', to_loc: delta > 0 ? location : '',
+    medicine: String(body.medicine), batch: String(body.batch), expiry: String(body.expiry), quantity: Math.abs(delta),
+    patient: '', request: '', reason: String(body.reason ?? ''), at: now(), by: who.id,
+  })
+  return ok(read.stockLines(db, location, String(body.medicine)).find((l) => l.batch === body.batch) ?? null)
 }
 
-function moveStock(body: Body): Reply<unknown> {
-  const quantity = Number(body.quantity)
-  const from = db.stock.pharmacy.find((l) => l.medicine === body.medicine && !l.expired && l.quantity >= quantity)
-  if (!from) return fail('invalid', 'invalid: not enough usable in the pharmacy')
-  from.quantity -= quantity
-  const moved = { ...from, quantity }
-  ;(db.stock[String(body.to)] ??= []).push(moved)
-  return ok([moved])
+// A refill: from the pharmacy to a cupboard, oldest usable batches first.
+function moveStock(body: Body, who: Signed): Reply<unknown> {
+  const to = String(body.to)
+  const medicine = String(body.medicine)
+  let quantity = Number(body.quantity)
+  const today = now().slice(0, 10)
+  const usable = read.stockLines(db, 'pharmacy', medicine).filter((l) => l.expiry >= today)
+  if (usable.reduce((n, l) => n + l.quantity, 0) < quantity) return invalid('not enough usable in the pharmacy')
+  const moved: StockLine[] = []
+  for (const line of usable) {
+    if (quantity === 0) break
+    const n = Math.min(line.quantity, quantity)
+    quantity -= n
+    moved.push({ ...line, quantity: n })
+    db.stock_moves.push({
+      id: ulid(now()), kind: 'move', from_loc: 'pharmacy', to_loc: to, medicine, batch: line.batch, expiry: line.expiry,
+      quantity: n, patient: '', request: '', reason: '', at: now(), by: who.id,
+    })
+  }
+  return ok(moved)
 }
+
+// --- staff ---
 
 function saveAccount(body: Body): Reply<unknown> {
   const found = db.staff.find((a) => a.id === body.id)
   if (found?.disabled && !body.enable) return fail('conflict', 'staff: the account is disabled')
-  const account = { id: String(body.id), name: String(body.name), roles: body.roles as never, disabled: false }
-  if (found) Object.assign(found, account)
-  else db.staff.push(account)
+  const row = {
+    id: String(body.id), name: String(body.name), roles: JSON.stringify(body.roles ?? []), disabled: 0,
+    // The node keeps an Argon2id hash of the password; the mock keeps an invented one.
+    hash: body.password ? '$argon2id$v=19$m=65536,t=3,p=2$bW9jay1zYWx0$bmV3LW1vY2staGFzaA' : (found?.hash ?? ''),
+  }
+  if (found) Object.assign(found, row)
+  else db.staff.push(row)
   return ok('ok')
 }
 
-const notFound = fail('not_found', 'Not found.')
+// --- routes ---
+
 const DEPARTMENTS = ['admission', 'maternity', 'laboratory', 'pharmacy', 'radiology', 'surgery'] as const
 const ACTIONS = 'accept|decline|done|step|cancel|specimen|result|release|dispense|schedule|readiness|start|report|report/release'
 
+// Readers throw Invalid where the node answers 400.
+function guard(handle: Handler): Handler {
+  return (...args) => {
+    try {
+      return handle(...args)
+    } catch (e) {
+      if (e instanceof Invalid) return invalid(e.message)
+      throw e
+    }
+  }
+}
+
 const routes: [string, RegExp, Handler][] = [
-  ['GET', /^\/api\/patients$/, (_, __, q) => {
-    const text = (q.get('q') ?? '').trim().toLowerCase()
-    if (text.length < 2) return fail('invalid', 'invalid: type at least 2 letters')
-    const fields = (p: Patient) => [p.name_fr, p.name_ar, p.nin, p.hospital_number, p.birth_date]
-    return ok(db.patients.filter((p) => fields(p).some((v) => v?.toLowerCase().includes(text))).slice(0, 50))
+  ['GET', /^\/api\/patients$/, (_, __, q) => ok(read.search(db, q.get('q') ?? ''))],
+  ['GET', /^\/api\/patients\/([^/]+)$/, ([id]) => {
+    const d = read.detail(db, id)
+    return d ? ok(d) : notFound
   }],
-  ['GET', /^\/api\/patients\/([^/]+)$/, ([id]) => (patient(id) ? ok(detail(patient(id)!)) : notFound)],
   ['POST', /^\/api\/patients$/, (_, body, __, who) => registerPatient(body as unknown as PatientIn, who)],
   ['POST', /^\/api\/patients\/([^/]+)\/confirm$/, ([id], body) => {
-    const p = patient(id)
+    const p = db.patients.find((x) => x.id === id)
     if (!p) return notFound
-    if (p.identity_confirmed) return fail('invalid', 'invalid: already confirmed')
-    return ok(Object.assign(p, body, { identity_confirmed: true, possible_duplicate: false }))
+    if (p.confirmed) return invalid('already confirmed')
+    const identity = body as Omit<PatientIn, 'provisional'>
+    Object.assign(p, {
+      name_fr: identity.name_fr ?? '', name_ar: identity.name_ar ?? '', sex: identity.sex,
+      birth_date: identity.birth_date ?? '', nin: identity.nin ?? '', hospital_number: identity.hospital_number ?? '', confirmed: 1,
+    })
+    Object.assign(p, { norm_fr: read.normalize(p.name_fr), norm_ar: read.normalize(p.name_ar) })
+    if (p.birth_date) p.birth_year = Number(p.birth_date.slice(0, 4))
+    return ok(read.toPatient(p))
   }],
-  ['POST', /^\/api\/patients\/([^/]+)\/(link|unlink)$/, ([id]) => {
-    const p = patient(id)
-    if (!p) return notFound
-    p.possible_duplicate = false
-    return ok(detail(p))
-  }],
-  ['GET', /^\/api\/patients\/([^/]+)\/care$/, ([id]) => (patient(id) ? ok(careView(id)) : notFound)],
-  ['POST', /^\/api\/patients\/([^/]+)\/care$/, ([id], body, _, who) => (patient(id) ? addCare(id, body, who) : notFound)],
+  ['POST', /^\/api\/patients\/([^/]+)\/(link|unlink)$/, ([id, action], body, _, who) =>
+    db.patients.some((p) => p.id === id) ? link(id, String(body.other), action === 'link', who) : notFound],
+  ['GET', /^\/api\/patients\/([^/]+)\/care$/, ([id]) => (db.patients.some((p) => p.id === id) ? ok(read.careView(db, id)) : notFound)],
+  ['POST', /^\/api\/patients\/([^/]+)\/care$/, ([id], body, _, who) =>
+    db.patients.some((p) => p.id === id) ? addCare(id, body, who) : notFound],
 
-  ['GET', /^\/api\/requests$/, (_, __, q, who) => listRequests(q, who)],
-  ['GET', /^\/api\/requests\/([^/]+)$/, ([id]) => (request(id) ? ok(request(id)) : notFound)],
+  ['GET', /^\/api\/requests$/, (_, __, q, who) => ok(read.box(db, here(who), q.get('department') ?? who.department, q.get('box') ?? ''))],
+  ['GET', /^\/api\/requests\/([^/]+)$/, ([id], _, __, who) => {
+    const r = read.request(db, here(who), id)
+    return r ? ok(r) : notFound
+  }],
   ['POST', /^\/api\/requests$/, (_, body, __, who) => createRequest(body as unknown as RequestIn, who)],
   ['POST', new RegExp(`^/api/requests/([^/]+)/(${ACTIONS})$`), ([id, action], body, _, who) => {
-    const r = request(id)
+    const r = db.requests.find((x) => x.id === id)
     return r ? requestAction(r, action, body, who) : notFound
   }],
   ['PUT', /^\/api\/requests\/([^/]+)\/report\/image$/, ([id]) => {
     const image: ImageRef = { sha256: '0'.repeat(64), type: 'image/png', size: 182_340, parts: 1 }
-    reports[id] = { ...(reports[id] ?? { conclusion: '', written_by: '', written_at: now() }), image }
+    db.image_parts.push({ request: id, sha256: image.sha256, part: 0, parts: 1, type: image.type, size: image.size, data: '', at: now() })
     return ok(image)
   }],
-  ['GET', /^\/api\/requests\/([^/]+)\/result$/, ([id]) => ok({ released: request(id)?.result ?? null, draft: drafts[id] })],
-  ['GET', /^\/api\/requests\/([^/]+)\/report$/, ([id]) => ok({ released: request(id)?.report ?? null, draft: reports[id] })],
+  ['GET', /^\/api\/requests\/([^/]+)\/result$/, ([id], _, __, who) => {
+    const r = read.request(db, here(who), id)
+    if (!r) return notFound
+    const draft = db.lab_drafts.filter((d) => d.request === id).pop()
+    return ok({ released: r.result ?? null, ...(draft && who.department === 'laboratory' ? { draft: JSON.parse(draft.data) } : {}) })
+  }],
+  ['GET', /^\/api\/requests\/([^/]+)\/report$/, ([id], _, __, who) => {
+    const r = read.request(db, here(who), id)
+    if (!r) return notFound
+    const draft = reportDraft(id)
+    return ok({ released: r.report ?? null, ...(draft && who.department === 'radiology' ? { draft } : {}) })
+  }],
 
-  ['GET', /^\/api\/beds$/, () => ok({
-    beds: db.beds,
+  ['GET', /^\/api\/beds$/, (_, __, ___, who) => ok({
+    beds: read.beds(db),
     departments: DEPARTMENTS.map((name) => ({
       name,
-      here: name === 'maternity',
-      last_heard: name === 'pharmacy' ? ago(4) : now(),
+      here: name === who.department,
+      last_heard: name === who.department ? null : name === 'pharmacy' ? ago(4) : now(),
     })),
   })],
   ['POST', /^\/api\/beds$/, (_, body) => {
-    const department = body.department as Department
+    const department = String(body.department)
     const label = String(body.label)
-    const bed = { id: `${department}-${label}`, department, label, state: 'free' as const, patient: '', stay: '', at: now() }
-    if (db.beds.some((b) => b.id === bed.id)) return fail('invalid', 'invalid: this bed exists')
+    const id = `${department}-${label}`
+    if (db.beds.some((b) => b.id === id)) return invalid(`bed ${id} exists`)
+    const bed = { id, department, label, state: 'free' as const, patient: '', stay: '', at: now() }
     db.beds.push(bed)
     return ok(bed)
   }],
   ['POST', /^\/api\/beds\/([^/]+)\/(assign|state)$/, ([id, action], body) => bedAction(id, action, body)],
 
-  ['GET', /^\/api\/rooms$/, (_, __, q) => ok(db.rooms.filter((r) => r.department === q.get('department')))],
-  ['POST', /^\/api\/rooms$/, (_, body) => {
-    const room = { department: body.department as Department, label: String(body.label), state: 'free' as const }
-    db.rooms.push(room)
-    return ok(room)
+  ['GET', /^\/api\/rooms$/, (_, __, q, who) => ok(read.rooms(db, here(who), q.get('department') ?? 'surgery'))],
+  ['POST', /^\/api\/rooms$/, (_, body, __, who) => {
+    const department = String(body.department)
+    const label = String(body.label)
+    if (db.rooms.some((r) => r.department === department && r.label === label)) return invalid('this room exists')
+    db.rooms.push({ department, label, at: now(), by: who.id })
+    return ok(read.room(db, here(who), department, label))
   }],
-  ['POST', /^\/api\/rooms\/([^/]+)\/clean$/, ([label]) => {
+  ['POST', /^\/api\/rooms\/([^/]+)\/clean$/, ([label], _, __, who) => {
     const room = db.rooms.find((r) => r.label === label)
-    return room ? ok(Object.assign(room, { state: 'free', request: undefined })) : notFound
+    if (!room) return notFound
+    db.room_cleanings.push({ id: ulid(now()), department: room.department, label, at: now(), by: who.id })
+    return ok(read.room(db, here(who), room.department, label))
   }],
 
-  ['GET', /^\/api\/stays$/, (_, __, q) => ok(db.stays.filter((s) => s.open && s.responsible === q.get('department')))],
+  ['GET', /^\/api\/stays$/, (_, __, q, who) => ok(read.stays(db, q.get('department') ?? who.department))],
   ['POST', /^\/api\/stays$/, (_, body, __, who) => openStay(body, who)],
   ['POST', /^\/api\/stays\/([^/]+)\/discharge$/, ([id], body, _, who) => {
     const stay = db.stays.find((s) => s.id === id)
     if (!stay) return notFound
-    return stay.open ? discharge(stay, body, who) : fail('invalid', 'invalid: the stay is closed')
+    return stay.open ? discharge(stay, body, who) : invalid('the stay is closed')
   }],
 
-  ['GET', /^\/api\/stock$/, (_, __, q) => {
-    const location = q.get('location') as Department
-    const lines = db.stock[location]
-    if (!lines) return fail('invalid', 'invalid: unknown place')
-    const sorted = [...lines].sort((a, b) => a.expiry.localeCompare(b.expiry))
-    return ok({ location, lines: sorted, used: [{ medicine: 'oxytocin-5iu', used: 12 }] })
+  ['GET', /^\/api\/stock$/, (_, __, q, who) => {
+    const location = q.get('location') ?? ''
+    if (!(DEPARTMENTS as readonly string[]).includes(location)) return invalid('unknown place')
+    return ok(read.stockView(db, here(who), location))
   }],
-  ['POST', /^\/api\/stock\/corrections$/, (_, body) => correctStock(body)],
-  ['POST', /^\/api\/stock\/moves$/, (_, body) => moveStock(body)],
+  ['POST', /^\/api\/stock\/corrections$/, (_, body, __, who) => correctStock(body, who)],
+  ['POST', /^\/api\/stock\/moves$/, (_, body, __, who) => moveStock(body, who)],
 
-  ['GET', /^\/api\/staff$/, () => ok(db.staff)],
+  ['GET', /^\/api\/staff$/, () => ok(db.staff.map(read.toAccount))],
   ['POST', /^\/api\/staff$/, (_, body) => saveAccount(body)],
   ['POST', /^\/api\/staff\/([^/]+)\/disable$/, ([id]) => {
     const found = db.staff.find((a) => a.id === id)
     if (!found) return fail('not_found', 'staff: no such account')
-    found.disabled = true
+    found.disabled = 1
     return ok('ok')
   }],
 ]
 
 export function hospitalReply(method: string, url: string, body: unknown, who: Signed): Reply<unknown> {
   const [path, search = ''] = url.split('?')
+  // The shared file lives on the gateway, not in node.db (#43).
+  const shared = sharedReply(db, method, path, (body ?? {}) as Body, who.id)
+  if (shared) return shared
   for (const [verb, pattern, handle] of routes) {
     const match = verb === method ? pattern.exec(path) : null
     if (match) {
-      return handle(match.slice(1).map(decodeURIComponent), (body ?? {}) as Body, new URLSearchParams(search), who)
+      return guard(handle)(match.slice(1).map(decodeURIComponent), (body ?? {}) as Body, new URLSearchParams(search), who)
     }
   }
   return fail('not_found', `no mock for ${method} ${path}`)

@@ -10,7 +10,7 @@ import styles from './SignIn.module.css'
 export function Station({ children }: { children: ReactNode }) {
   const { t, language, setLanguage } = useLanguage()
   const banner = useConnectionBanner()
-  const node = getNodeInfo(null)
+  const node = getNodeInfo(null, language)
 
   return (
     <div className={styles.screen}>
