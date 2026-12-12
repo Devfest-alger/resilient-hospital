@@ -1,0 +1,26 @@
+.switch {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.switch:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fr {
+  composes: switch;
+  font-family: var(--font-latin);
+}
+
+.ar {
+  composes: switch;
+  font-family: var(--font-arabic);
+}

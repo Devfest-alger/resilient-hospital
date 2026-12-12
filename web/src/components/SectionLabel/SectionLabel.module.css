@@ -1,0 +1,23 @@
+.label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  color: var(--color-text-primary);
+}
+
+.title {
+  color: var(--color-text-muted);
+}
+
+.count {
+  margin-inline-start: 2px;
+}
+
+/* Phone (#146): a long count ("3 · dernier accord à 14:04") wraps under. */
+@media (max-width: 719px) {
+  .label {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}

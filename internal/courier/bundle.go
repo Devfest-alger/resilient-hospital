@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"regexp"
@@ -153,8 +154,8 @@ type Seen interface {
 	Add(sender, bundleID string, expires, now time.Time) (first bool, err error)
 }
 
-// MemorySeen keeps Seen in memory. It is lost on restart: see
-// docs/courier.md for what that allows.
+// MemorySeen keeps Seen in memory. It is lost on restart: the gateway uses
+// StoreSeen instead (#112).
 type MemorySeen struct {
 	mu   sync.Mutex
 	seen map[[2]string]int64 // expiry, Unix seconds
@@ -197,31 +198,90 @@ type Receiver struct {
 	Quarantine Holder
 	Audit      Recorder
 	Now        func() time.Time
+	// Signer is Self's signing key. Accept needs it to sign the receipt;
+	// Receive does not.
+	Signer ed25519.PrivateKey
 }
 
 // Receive checks a bundle and puts its entries in the waiting area, where a
 // person must still accept each one. It returns nil or ErrRejected, nothing
 // else: any error is a refusal.
 func (r *Receiver) Receive(ctx context.Context, raw []byte) error {
+	_, err := r.receive(ctx, raw)
+	return err
+}
+
+// Accept does what Receive does, then signs a receipt for the sender: "this
+// hospital took in bundle X". The receipt goes back the way the bundle came.
+// Seen must be a StoreSeen: it keeps the receipt, so a device that lost it
+// and brings the same bundle again gets the same receipt, and nothing is
+// taken in twice. Without the signing key the signed list gives this
+// hospital, nothing is taken in.
+func (r *Receiver) Accept(ctx context.Context, raw []byte) (receipt []byte, err error) {
+	store, ok := r.Seen.(*StoreSeen)
+	if !ok || len(r.Signer) != ed25519.PrivateKeySize || r.Directory == nil || r.Now == nil {
+		return nil, ErrRejected
+	}
+	key, ok := r.Directory.SigningKey(r.Self)
+	if !ok || !bytes.Equal(key, r.Signer.Public().(ed25519.PublicKey)) {
+		return nil, ErrRejected
+	}
+	sum := sha256.Sum256(raw)
+	// A receipt already signed is given again only for the exact bytes, still
+	// signed by a hospital in the signed list as it is now, before they expire.
+	if len(raw) <= MaxBundle {
+		if _, _, err := envelope.VerifyBundle(raw, r.Directory, MaxBundle); err == nil {
+			saved, err := store.receipt(ctx, sum[:], r.Now())
+			if err != nil {
+				return nil, ErrRejected
+			}
+			if saved != nil {
+				got, why := readReceipt(saved, r.Directory)
+				if why != "" || got.Destination != r.Self || !bytes.Equal(got.SHA256, sum[:]) {
+					return nil, ErrRejected
+				}
+				return saved, nil
+			}
+		}
+	}
+	attempt := *r
+	attempt.Seen = &acceptSeen{store: store, sum: sum[:]}
+	h, err := attempt.receive(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	receipt, err = signReceipt(Receipt{Version: Version, BundleID: h.BundleID, Sender: h.Sender, Destination: r.Self,
+		SHA256: sum[:], Received: r.Now().Unix()}, r.Signer)
+	if err == nil {
+		err = store.saveReceipt(ctx, h.Sender, h.BundleID, sum[:], receipt)
+	}
+	if err != nil {
+		r.record(ctx, h, audit.Denied, fmt.Sprintf("bundle %s: taken in, but no receipt could be kept: %v", h.BundleID, err))
+		return nil, ErrRejected
+	}
+	return receipt, nil
+}
+
+func (r *Receiver) receive(ctx context.Context, raw []byte) (Header, error) {
 	if r.Directory == nil || r.Seen == nil || r.Quarantine == nil || r.Audit == nil || r.Now == nil {
-		return ErrRejected
+		return Header{}, ErrRejected
 	}
 	h, held, why := r.check(raw, r.Now())
 	if why != "" {
 		r.record(ctx, h, audit.Denied, why)
-		return ErrRejected
+		return Header{}, ErrRejected
 	}
 	// Audit first: entries nobody can see arriving are not taken in.
-	if err := r.record(ctx, h, audit.Allowed, fmt.Sprintf("bundle %s: %d entries held for a person", h.BundleID, len(held))); err != nil {
-		return ErrRejected
+	if err := r.record(ctx, h, audit.Allowed, fmt.Sprintf("bundle %s: %d entries taken in", h.BundleID, len(held))); err != nil {
+		return Header{}, ErrRejected
 	}
 	for i, in := range held {
 		if err := r.Quarantine.Hold(ctx, in); err != nil {
 			r.record(ctx, h, audit.Denied, fmt.Sprintf("bundle %s: entry %d could not be held: %v", h.BundleID, i, err))
-			return ErrRejected
+			return Header{}, ErrRejected
 		}
 	}
-	return nil
+	return h, nil
 }
 
 // check runs every check in order. It returns the reason of the first that

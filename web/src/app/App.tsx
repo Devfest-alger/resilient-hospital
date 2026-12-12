@@ -3,6 +3,8 @@ import { createHashRouter, Navigate } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { MockTag } from '../components/MockTag/MockTag'
 import { LanguageProvider } from '../i18n/i18n'
+import { Home } from '../screens/Home'
+import { NetworkScreen } from '../screens/network/NetworkScreen'
 import { SignIn } from '../screens/sign-in/SignIn'
 import { SessionProvider, useSession } from '../session/SessionProvider'
 import { Shell } from './Shell'
@@ -19,7 +21,10 @@ const queryClient = new QueryClient({
 const router = createHashRouter([
   {
     element: <Shell />,
-    children: [{ index: true, element: <main /> }],
+    children: [
+      { index: true, element: <Home /> },
+      { path: 'network', element: <NetworkScreen /> },
+    ],
   },
   { path: '*', element: <Navigate to="/" replace /> },
 ])

@@ -1,0 +1,44 @@
+# A department another one depends on stops: the rest of hospital A carries on.
+name: pharmacy-down
+about: Hospital A's pharmacy stops. A's gateway sees it unreachable, maternity stays reachable. The pharmacy starts again.
+timeout: 3m
+steps:
+  - name: stop A's pharmacy
+    do: stop-node
+    hospital: A
+    node: pharmacy
+  - name: the pharmacy container is stopped
+    check: state
+    type: node
+    hospital: A
+    node: pharmacy
+    state: exited
+  - name: A's gateway sees the pharmacy unreachable
+    check: state
+    type: department
+    hospital: A
+    node: pharmacy
+    state: unreachable
+  - name: maternity is still reachable
+    check: state
+    type: department
+    hospital: A
+    node: maternity
+    state: reachable
+  - name: start A's pharmacy
+    do: start-node
+    hospital: A
+    node: pharmacy
+expect:
+  - name: the pharmacy runs again
+    check: state
+    type: node
+    hospital: A
+    node: pharmacy
+    state: running
+  - name: A's gateway sees the pharmacy again
+    check: state
+    type: department
+    hospital: A
+    node: pharmacy
+    state: reachable

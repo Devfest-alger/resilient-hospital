@@ -42,4 +42,14 @@ check "closed blockers pass" 0 "Not blocked" "$one" "$done_"
 check "no blockers pass" 0 "Not blocked" "$one" "[]"
 check "no closing issue fails" 1 "Closes #" "$none" "[]"
 check "lookup error fails" 1 "" "$one" "[]" yes
+
+# A pull request into a branch other than the default one (dev) has no
+# closingIssuesReferences: the issue comes from "Closes #n" in its body.
+body() { printf '{"closingIssuesReferences":[],"body":%s}' "$(jq -Rn --arg b "$1" '$b')"; }
+check "body closes: open blocker fails and is named" 1 "#4 is blocked by" "$(body 'Closes #4')" "$open"
+check "body closes: no blockers pass" 0 "Not blocked" "$(body 'Closes #4')" "[]"
+check "body keyword in lower case counts" 1 "#4 is blocked by" "$(body $'text\nfixes #4')" "$open"
+check "body only mentions an issue: fails" 1 "Closes #" "$(body 'See #4 and #5')" "[]"
+check "body is empty: fails" 1 "Closes #" "$(body '')" "[]"
+check "body with a keyword but no number: fails" 1 "Closes #" "$(body 'Closes the gap')" "[]"
 exit $failed

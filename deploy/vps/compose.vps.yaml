@@ -1,0 +1,10 @@
+# Added to the demo on the VPS only (#133): each hospital's gateway also joins
+# the VPS's "web" network, so the shared Caddy can reach its screens. Nothing
+# else changes: Nebula, the departments and the "internet" network stay as in
+# the demo.
+services:
+  a-gateway: { networks: { web: {} } }
+  b-gateway: { networks: { web: {} } }
+  c-gateway: { networks: { web: {} } }
+networks:
+  web: { external: true }

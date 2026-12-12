@@ -106,19 +106,15 @@ Each check was broken in the code on purpose, and a test went red each time.
 
 ## What is not done yet
 
-- **Seen is in memory only.** `MemorySeen` is lost on restart, so a bundle
-  replayed after a restart, before it expires, passes Seen. What it carries
-  changes nothing: the waiting area keeps one copy per sender and entry ID,
-  a record a person already decided stays decided, and an entry ID reused
-  with other content is refused. Keeping Seen across restarts needs a table in
-  the store; `Seen` is an interface so that table can replace `MemorySeen`
-  without changing the receiver.
+- **Seen is kept in the database** since #112 (`StoreSeen`, table
+  `courier_seen`), so a bundle replayed after a restart is refused too.
+  `MemorySeen` stays for tests.
 - **Held records carry no claimed identity yet.** The patient's identity is
   inside the locked content, whose format waits for the shared patient file
   (#41). Until then a person linking a held record must confirm the
   difference (`AcceptDiff`).
-- **No transport, no device enrolment.** Writing bundles to a device and
-  enrolling devices are #112 and #114.
+- **No device enrolment.** The outbox, receipts and a file on a device are
+  #112 ([courier-outbox.md](courier-outbox.md)). Enrolling devices is #114.
 
 ## How it is tested
 

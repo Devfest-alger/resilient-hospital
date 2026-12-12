@@ -48,3 +48,27 @@ describe('currentBanner', () => {
     expect(state).toEqual({ kind: 'gateway', since: new Date('2026-12-11T13:05:00Z') })
   })
 })
+
+describe('currentBanner on the gateway (#87)', () => {
+  const cut = { reachable: [false, false], since: '2026-12-11T13:05:00Z', lastAgreed: '2026-12-11T13:04:00Z' }
+
+  it('says the other hospitals are cut when none answers', () => {
+    expect(currentBanner(up, [sibling('pharmacy', null)], cut)).toEqual({
+      kind: 'hospitals',
+      since: new Date(cut.since),
+      lastAgreed: new Date(cut.lastAgreed),
+    })
+  })
+
+  it('says nothing while one other hospital still answers', () => {
+    expect(currentBanner(up, [sibling('pharmacy', null)], { ...cut, reachable: [false, true] })).toEqual({ kind: 'none' })
+  })
+
+  it('puts a department of this hospital first', () => {
+    expect(currentBanner(up, [sibling('pharmacy', '2026-12-11T13:00:00Z')], cut).kind).toBe('department')
+  })
+
+  it('never says it for a post that does not talk to other hospitals', () => {
+    expect(currentBanner(up, [sibling('pharmacy', null)])).toEqual({ kind: 'none' })
+  })
+})

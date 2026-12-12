@@ -1,0 +1,18 @@
+# A message delivered twice, and an old one sent again, change nothing.
+name: replayed-messages
+about: The same message reaches B twice, then an old message is sent again. B keeps one copy of each and every agreed list is the same.
+blocked: the simulator has no action to send stored message bytes again, and the hospital program has no command for it. Needs a replay action in the simulator (#120) first.
+timeout: 3m
+steps:
+  - name: cut the link between A and B so a message waits
+    do: cut-link
+    hospital: A
+    peer: B
+  - name: restore the link between A and B
+    do: restore-link
+    hospital: A
+    peer: B
+expect:
+  - name: no duplicate, every gateway holds the same agreed list
+    check: agreed
+    within: 60s

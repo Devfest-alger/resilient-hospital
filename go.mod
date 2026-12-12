@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	filippo.io/age v1.4.0
 	github.com/cedar-policy/cedar-go v1.9.4
+	github.com/corvus-ch/shamir v1.0.1
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/raft v1.8.0
