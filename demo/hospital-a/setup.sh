@@ -63,4 +63,7 @@ for n in $NODES; do
 	} >"$out"
 done
 
+# The containers run as another user: without this a umask of 077 (up.sh)
+# leaves them unable to read. generated/ itself stays closed to other users.
+chmod 644 generated/*.yaml
 echo "Hospital A is ready. Start it with: podman compose up -d"

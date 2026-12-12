@@ -118,3 +118,47 @@ report() {
 	echo
 	echo "Report: $1"
 }
+
+# prepare: a clean demo, so that each scenario is repeatable. NO_RESET=1 keeps
+# the hospitals as they are (then give an NIN not used yet: NIN=...0102).
+NIN=${NIN:-000000000000000101} # Amina Exemple, invented (demo/data/story.yaml)
+prepare() {
+	if [ -z "${NO_RESET:-}" ]; then
+		echo "Resetting the demo (invented data only), a few minutes..."
+		./demo/reset.sh >"$jar/reset.log" 2>&1 || { tail -20 "$jar/reset.log" >&2; exit 1; }
+	fi
+}
+# sign <node> <account>...: each must sign in, or the scenario stops.
+sign() { local node=$1 who; shift; for who in "$@"; do signin "$node" "$who" || exit 1; done; }
+# try <node> <account> <method> <path> [json]: repeats until the node answers
+# 200, for up to 30 s (what another node wrote arrives in a few seconds).
+try() {
+	local status=""
+	for _ in $(seq 60); do
+		status=$(call "$@")
+		[ "$status" = 200 ] || [ "$status" = 201 ] && return 0
+		sleep .5
+	done
+	echo "  $3 $4 on $1 as $2: status $status $(cat "$jar/out")" >&2
+	return 1
+}
+# do_ <what> <try arguments>: one step of the story, reported.
+do_() { local what=$1; shift; if try "$@"; then ok "$what"; else no "$what"; fi; }
+# new_request <kind> <priority> <reason> [more json fields]: maternity's doctor asks.
+new_request() {
+	api maternity doctor-01 POST /api/requests "{\"patient\":\"$pa\",\"kind\":\"$1\",\"priority\":\"$2\",\"reason\":\"$3\"${4:-}}" | field id
+}
+links_cut() { compose stop "$@"; }
+links_back() { compose start "$@"; }
+# ask_transfer <urgency> <reason>: B's doctor asks C; prints the transfer's id.
+# Sharing and transfers are B and C here: at A they are on the gateway, which
+# runs no department, so no doctor of A can sign in there (docs/transfers.md).
+ask_transfer() {
+	api b doctor-01 POST /api/transfers "{\"patient\":\"$pb\",\"to\":\"C\",\"reason\":\"$2\",\"condition\":\"invented: unstable\",\"needs\":\"invented: blood, surgery\",\"urgency\":\"$1\"}" | field id
+}
+# paper_codes <transfer id>: form n°03's codes, as C's scanner would read them.
+paper_codes() {
+	api b doctor-01 GET "/api/transfers/out/$1/paper" >"$jar/paper"
+	python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; json.dump({"entries":[e["codes"] for e in d]}, open(sys.argv[2],"w"))' "$jar/paper" "$jar/codes" 2>/dev/null
+}
+answers() { grep -o "\"answer\":\"$1\"" "$jar/out" | wc -l | tr -d ' '; }
