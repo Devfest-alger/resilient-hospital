@@ -95,6 +95,8 @@ for H in A B C; do
 	podman run --rm -v "$volume:/var/lib/hospital" "$IMAGE" directory import \
 		-data /var/lib/hospital -file /var/lib/hospital/incoming.signed -fingerprint "$fp" >/dev/null
 	printf 'key: /var/lib/hospital/hospital.key\nnin_key: %s\n' "$(cat generated/nin.key)" >"generated/$h-network.yaml"
+	# The test page (#24), with its switch: this is the demo only.
+	printf 'test_page: 0.0.0.0:8090\ntest_page_side: [http://127.0.0.1:8081, http://127.0.0.1:8082, http://127.0.0.1:8083]\ndemo: true\n' >>"generated/$h-network.yaml"
 done
 # A's departments are on other machines: they reach the gateway inside A only.
 echo "departments_listen: 10.89.45.250:8443" >>generated/a-network.yaml

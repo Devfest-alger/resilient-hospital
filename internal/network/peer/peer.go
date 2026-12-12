@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Devfest-alger/resilient-hospital/internal/network/directory"
@@ -60,7 +61,28 @@ type Peer struct {
 	quota     *quota
 	holds     *holds
 	opened    *quota
+
+	// cut, for the demo's test page only: every exchange with another
+	// hospital fails, as if the network were cut (#24). Its own command still
+	// reaches it.
+	cut atomic.Bool
 }
+
+// ErrCut is the answer while the network is cut on purpose.
+var ErrCut = errors.New("peer: the network with other hospitals is cut (test switch)")
+
+// Cut drops, or lets through again, all traffic with other hospitals. It only
+// simulates a cut: stopping Nebula is the real one.
+func (p *Peer) Cut(on bool) {
+	if p.cut.Swap(on) != on {
+		p.log.Warn("network with other hospitals", "cut", on)
+	}
+}
+
+// IsCut reports whether the network is cut on purpose.
+func (p *Peer) IsCut() bool { return p.cut.Load() }
+
+func (p *Peer) blocked(other string) bool { return other != p.name && p.cut.Load() }
 
 // Handler answers a request from the hospital called caller.
 type Handler func(w http.ResponseWriter, r *http.Request, caller string)
@@ -162,6 +184,9 @@ func (p *Peer) Server() *http.Server {
 		base.NextProtos = append(base.NextProtos, name)
 		protocols[name] = func(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 			caller, err := p.identify(conn.ConnectionState())
+			if err == nil && p.blocked(caller) {
+				err = ErrCut
+			}
 			if err != nil {
 				p.log.Warn("peer refused", "from", conn.RemoteAddr(), "reason", err)
 				return
@@ -180,7 +205,10 @@ func (p *Peer) Server() *http.Server {
 		from := hello.Conn.RemoteAddr().String()
 		// Runs on every connection, resumed ones too.
 		c.VerifyConnection = func(state tls.ConnectionState) error {
-			_, err := p.identify(state)
+			caller, err := p.identify(state)
+			if err == nil && p.blocked(caller) {
+				return ErrCut
+			}
 			if err != nil {
 				p.log.Warn("peer refused", "from", from, "reason", err)
 			}
@@ -191,7 +219,12 @@ func (p *Peer) Server() *http.Server {
 	mux := http.NewServeMux()
 	for pattern, h := range p.routes {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if caller, ok := p.caller(w, r); ok && p.allowed(w, caller) {
+			caller, ok := p.caller(w, r)
+			if ok && p.blocked(caller) {
+				http.Error(w, "cut", http.StatusServiceUnavailable)
+				return
+			}
+			if ok && p.allowed(w, caller) {
 				h(w, r, caller)
 			}
 		})
@@ -273,6 +306,9 @@ func (p *Peer) expect(to string) *tls.Config {
 // Dial opens a connection to the hospital called to, at address (host:port),
 // for a protocol its peer port was given with HandleProtocol.
 func (p *Peer) Dial(ctx context.Context, to, address, protocol string) (net.Conn, error) {
+	if p.blocked(to) {
+		return nil, ErrCut
+	}
 	config := p.expect(to)
 	config.NextProtos = []string{protocol}
 	raw, err := (&tls.Dialer{Config: config}).DialContext(ctx, "tcp", address)
@@ -295,6 +331,9 @@ func (p *Peer) watch(conn *tls.Conn, name string) net.Conn {
 		now, err := p.identify(state)
 		if err == nil && now != name {
 			err = fmt.Errorf("the key is now %s's, not %s's", now, name)
+		}
+		if err == nil && p.blocked(name) {
+			err = ErrCut
 		}
 		if err != nil {
 			p.log.Warn("peer cut off", "hospital", name, "reason", err)
@@ -353,6 +392,9 @@ func (e *StatusError) Error() string {
 // Call sends one request to the hospital called to, at address (host:port),
 // and returns at most max bytes of its answer.
 func (p *Peer) Call(ctx context.Context, to, address, method, path string, body []byte, max int64) ([]byte, error) {
+	if p.blocked(to) {
+		return nil, ErrCut
+	}
 	transport := &http.Transport{
 		TLSClientConfig: p.expect(to),
 		DialContext:     (&net.Dialer{Timeout: timeout}).DialContext,

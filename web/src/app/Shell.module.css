@@ -4,6 +4,12 @@
   min-height: 100%;
 }
 
+.main {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
 /* Locked: what was on the screen stays in the page, but nobody can read it. */
 .locked {
   composes: page;
