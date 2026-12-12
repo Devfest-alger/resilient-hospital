@@ -1,0 +1,12 @@
+# The simulator's configuration (#120). Demo only: it refuses to start
+# unless demo is true. The hospitals' own configuration is not changed.
+# Paths start from this folder.
+demo: true
+listen: "127.0.0.1:18900"   # 127.0.0.1 only, nothing else is accepted
+compose: [../hospital-a/compose.yaml, ../network/compose.yaml]
+actions: generated/actions.jsonl   # every action with its time, for the report (#123)
+# Each gateway's screens, read for its departments' status (no sign-in needed).
+screens:
+  A: { url: "https://127.0.0.1:18080", ca: ../hospital-a/generated/ca.pem }
+  B: { url: "https://127.0.0.1:18180", ca: ../network/generated/ca-b.pem }
+  C: { url: "https://127.0.0.1:18280", ca: ../network/generated/ca-c.pem }
