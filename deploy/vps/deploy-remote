@@ -20,5 +20,5 @@ sudo install -m 755 "$APP/src/deploy/vps/podman" "$APP/bin/podman"
 sudo install -m 644 "$APP/src/deploy/vps/compose.vps.yaml" "$APP/bin/compose.vps.yaml"
 
 cd "$APP/src"
-sudo env PATH="$APP/bin:$PATH" VPS_COMPOSE="$APP/bin/compose.vps.yaml" ./demo/up.sh
+sudo env LIGHTHOUSE=158.220.96.3 PATH="$APP/bin:$PATH" VPS_COMPOSE="$APP/bin/compose.vps.yaml" ./demo/up.sh
 echo "deployed $(cat "$APP/src/.commit" 2>/dev/null || echo unknown)"

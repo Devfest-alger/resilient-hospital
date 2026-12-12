@@ -109,7 +109,18 @@ if [ ! -f generated/pharmacy/host.crt ]; then
 fi
 cp generated/A/trusted.crt generated/pharmacy/trusted.crt
 
-# A and B are the lighthouses. Everyone knows where they are.
+# With LIGHTHOUSE=<public address> (the VPS), a public lighthouse and relay
+# lets laptops elsewhere join (scripts/join-laptop.sh). It has no group, so no
+# rule lets it in anywhere, and it forwards packets it cannot read.
+if [ -n "${LIGHTHOUSE:-}" ] && [ ! -f generated/lighthouse/host.crt ]; then
+	rm -rf generated/lighthouse
+	enrol key generated/lighthouse
+	enrol sign generated/authority-A generated/lighthouse/host.pub lighthouse 10.42.0.1 - generated/lighthouse/host.crt
+fi
+[ -z "${LIGHTHOUSE:-}" ] || cp generated/A/trusted.crt generated/lighthouse/trusted.crt
+
+# A and B are the lighthouses. Everyone knows where they are. With LIGHTHOUSE,
+# the public one is the only lighthouse (a lighthouse cannot ask another).
 config() { # hospital, true if lighthouse, other lighthouses
 	{
 		echo "pki: { ca: /etc/nebula/trusted.crt, cert: /etc/nebula/host.crt, key: /etc/nebula/host.key }"
@@ -117,6 +128,10 @@ config() { # hospital, true if lighthouse, other lighthouses
 		echo '  "10.42.1.1": ["10.89.44.11:4242"]'
 		echo '  "10.42.2.1": ["10.89.44.12:4242"]'
 		echo '  "10.42.3.1": ["10.89.44.13:4242"]'
+		if [ -n "${LIGHTHOUSE:-}" ]; then
+			echo '  "10.42.0.1": ["10.89.44.10:4242"]'
+			echo "relay: { am_relay: $2, use_relays: true, relays: [\"10.42.0.1\"] }"
+		fi
 		echo "lighthouse: { am_lighthouse: $2, hosts: [$3] }"
 		echo 'listen: { host: 0.0.0.0, port: 4242 }'
 		echo 'tun: { dev: nebula1 }'
@@ -131,9 +146,14 @@ config() { # hospital, true if lighthouse, other lighthouses
 		echo '    - { port: any, proto: icmp, group: hospital }'
 	} >"generated/$1/config.yml"
 }
-config A true ''
-config B true ''
-config C false '"10.42.1.1", "10.42.2.1"'
-config pharmacy false '"10.42.1.1", "10.42.2.1"'
+if [ -n "${LIGHTHOUSE:-}" ]; then
+	for h in A B C pharmacy; do config "$h" false '"10.42.0.1"'; done
+	config lighthouse true ''
+else
+	config A true ''
+	config B true ''
+	config C false '"10.42.1.1", "10.42.2.1"'
+	config pharmacy false '"10.42.1.1", "10.42.2.1"'
+fi
 
 echo "Three hospitals are ready."

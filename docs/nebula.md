@@ -105,3 +105,37 @@ fails with `permission denied (are you root?)`. Nebula itself works.
 
 On the test machine, `podman compose` hands over to Docker's compose plugin.
 Check which compose tool each teammate gets before relying on it.
+
+## Real machines: a laptop joins through the VPS (#143)
+
+`Devfest-alger/Nebula_routing` showed Nebula between real PCs on one Wi-Fi,
+with two lighthouses and relays for a machine behind NAT. We keep the relays
+and the real machines. We do not keep its one authority shared by every
+hospital, or ping open to everyone: here each hospital has its own authority
+and only the `hospital` group may ping.
+
+With `LIGHTHOUSE=<public address>` (set on the VPS only), `setup.sh` adds a
+lighthouse and relay, `10.42.0.1`, public on UDP 4242. Its certificate has no
+group, so no firewall rule lets it in anywhere, and it forwards packets it
+cannot read. It is then the only lighthouse: a lighthouse cannot ask another.
+Without `LIGHTHOUSE`, the local demo is unchanged.
+
+A laptop joins with `scripts/join-laptop.sh <name> <50-99>`: its key is made
+on the laptop, and A's authority signs it on the VPS for 48 hours.
+
+| Who | Machine | Network | Result |
+|---|---|---|---|
+| 01amine | macOS, Apple Silicon, Nebula 1.12.0 | home internet, not the VPS's | Pass |
+
+Measured on 12 Dec 2026, laptop to VPS:
+- `ping` 10.42.0.1 (lighthouse), 10.42.1.1, 10.42.2.1, 10.42.3.1 (A, B, C,
+  through the relay): 3 of 3 each, 65 to 390 ms.
+- Lighthouse port 22 over Nebula: closed.
+- B's peer port 8443: Nebula lets the laptop reach it, then B refuses the TLS
+  handshake (curl exit 35). It has no key from the signed list (#22).
+- `demo/network/check.sh` on the VPS: every check passes.
+- The VPS's other sites: unchanged.
+
+What the lighthouse sees: who talks to whom, and when. Never the content.
+If it stops, the laptops lose the demo network; the hospitals keep talking
+directly to each other.
